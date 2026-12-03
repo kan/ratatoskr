@@ -34,6 +34,8 @@ export interface Feed {
   transcribe: boolean;        // Podcast を文字起こしして要約するか（issue #46）
   transcribeSuggested: boolean; // 音声付きの記事が届いた（勧めるだけ）
   podcast: boolean;           // 音声付きの記事が届いたことがある（文字起こしの入切を出すか）
+  digest: boolean;            // 記事に要約カードを添えるか（issue #51）
+  digestSuggested: boolean;   // 直近 1 日の新着が多かった（勧めるだけ）
   skimmed: boolean;           // 最近ほとんど読まずに送っている（issue #43。勧めるだけ）
   nsfw: boolean;              // 表示を有効にした端末でしか出さない（issue #23）
 }
@@ -49,7 +51,21 @@ export interface Entry {
   storedAt: number;
   translation?: { title: string; body: string }; // 訳文（issue #42）。訳した記事にだけ付く
   audio?: EntryAudio;    // Podcast のエピソードの音声（issue #46）。音声付きの記事にだけ付く
+  digest?: EntryDigest;  // 要約カード（issue #51）。作り終えた記事にだけ付く
 }
+
+export interface EntryDigest {
+  kind: 'howto' | 'update' | 'report' | 'explain' | 'other'; // やってみた / アップデート / レポート / 解説 / その他
+  topics: string[];      // 扱うサービスや技術。3 個まで
+  tldr: string;          // 何をした記事か。1〜2 文
+  takeaway: string;      // 結論・わかったこと。1 文
+  chars: number;         // 本文の文字数（コードと空白を除く）。AI を使わずに数える
+  codeBlocks: number;    // コードの塊（pre）の数
+  images: number;        // 画像の数
+}
+
+// 要約カードも HTML ではなく値で配る。中身は LLM の出力なので、画面は文字として描くだけ。
+// 作ったとき・捨てたときは body_updated_at を刻み、未読なら updatedEntries で届け直す
 
 export interface EntryAudio {
   url: string;                 // http / https の絶対 URL
@@ -254,6 +270,29 @@ Podcast のエピソードの文字起こし（issue #46）。始めていなけ
 途中（running）でも起こした分を返す。要約も返すのは、読み流した後に要約ができた記事
 （差分同期は未読しか届け直さない）でも、ここを開けば読めるようにするため。
 
+### `GET /api/ai-usage`
+
+Workers AI の直近 7 日の使用量（issue #51）。購読管理画面が開いたときに取る。
+
+```jsonc
+{
+  "usage": [
+    {
+      "day": 1796256000,      // UTC の 0 時の Unix 秒（無料枠は UTC の 0 時で戻る）
+      "purpose": "digest",    // translate | digest | podcast | other
+      "calls": 42,            // 呼び出した回数（失敗も含む）
+      "failures": 0,          // そのうち失敗した（障害・無料枠切れ）回数
+      "inputTokens": 120000,  // テキスト生成のトークン数（応答の usage から）
+      "outputTokens": 9000,
+      "audioSeconds": 0       // 文字起こしした音声の秒数
+    }
+  ]
+}
+```
+
+新しい日から、同じ日の中は用途の順。日と用途ごとにモデルを足し合わせて返す。**neurons は含まない**
+（Workers AI の応答に無い）。`/api/health` に載せないのは、あちらが認証の対象外だから。
+
 ### `POST /api/pins`
 
 ```jsonc
@@ -304,7 +343,7 @@ Podcast のエピソードの文字起こし（issue #46）。始めていなけ
 
 ### `PATCH /api/feeds/:id`
 
-`rate`、`folder`、`title`、`disabled`、`fullText`、`nsfw`、`translate`、`transcribe` を更新する。`title` はフィードの提供する値を上書きするユーザ指定値。
+`rate`、`folder`、`title`、`disabled`、`fullText`、`nsfw`、`translate`、`transcribe`、`digest` を更新する。`title` はフィードの提供する値を上書きするユーザ指定値。
 
 `nsfw` を変えると、**そのフィードの記事を指すピンの `nsfw` も同じ値に揃える**（1 つの batch）。記事が保持期間で消えたピンは、どのフィードの記事だったかを引けないので動かさない。
 
@@ -314,6 +353,8 @@ Podcast のエピソードの文字起こし（issue #46）。始めていなけ
 
 `transcribe` は「Podcast を文字起こしして要約するか」（issue #46）。既定は false で、決めるのはユーザ。対象はフィードごとに音声付きの最新 3 件。入れても手動更新では起こさず、次の cron から取り掛かる。**切っても済んだ文字起こしと要約は捨てない**（訳文と違って原文を置き換えず、作り直すと音声の長さだけ Workers AI を使い直すため）。
 
+`digest` は「記事に要約カードを添えるか」（issue #51）。既定は false で、決めるのはユーザ。入れると未読に新しい記事から作る（手動更新の経路で、1 回 10 件まで。残りは次の取得で作る）。**切ると作ったカードを捨て**、カードの付いていた記事は `updatedEntries` でカード無しに戻して届け直す。
+
 ### `DELETE /api/feeds/:id`
 
 記事も CASCADE で削除される。ピンは残る。
@@ -322,7 +363,7 @@ Podcast のエピソードの文字起こし（issue #46）。始めていなけ
 
 手動での即時クロール。`next_fetch_at` を無視して実行し、更新後の Feed と新着 Entry を返す。
 
-`entries` には**新着に加えて、全文取得（M7）で本文が差し替わった記事と、訳文が入った記事（issue #42）も入る。** 既にクライアントが持っている記事なので `sinceId` の差分には出てこず、これを返さないと `fullText` を入れた直後に手持ちの未読が要約のまま残る。クライアントは id で上書きマージする。
+`entries` には**新着に加えて、全文取得（M7）で本文が差し替わった記事と、訳文が入った記事（issue #42）も入る。** 要約カードができた記事（issue #51）も同じ。どれも既にクライアントが持っている記事なので `sinceId` の差分には出てこず、これを返さないと `fullText` を入れた直後に手持ちの未読が要約のまま残る。クライアントは id で上書きマージする。
 
 ### `POST /api/feeds/fetch-all`
 
