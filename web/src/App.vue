@@ -13,6 +13,7 @@ import { bookmarkTemplate, bookmarkUrl } from '@/lib/bookmark';
 import { pendingSubscription } from '@/lib/bookmarklet';
 import { showUnread } from '@/lib/favicon';
 import {
+  bindingOf,
   isTextInput,
   releaseKeyFocus,
   resolveBinding,
@@ -25,6 +26,7 @@ import { hasSeenHelp, markHelpSeen } from '@/lib/prefs';
 import { toggleTheme, useTheme } from '@/lib/theme';
 import { useCompact } from '@/lib/viewport';
 import type { Pin } from '@shared/types';
+import { useEntriesStore } from '@/stores/entries';
 import { useFeedsStore } from '@/stores/feeds';
 import { useOutboxStore } from '@/stores/outbox';
 import { usePinsStore } from '@/stores/pins';
@@ -37,6 +39,7 @@ import { useSessionStore } from '@/stores/session';
  * 対する処理だけを書く。
  */
 const feeds = useFeedsStore();
+const entriesStore = useEntriesStore();
 const pins = usePinsStore();
 const reading = useReadingStore();
 const outbox = useOutboxStore();
@@ -247,6 +250,15 @@ const currentPinned = computed(() => {
   const url = shownEntry.value?.url;
   return url !== null && url !== undefined && pins.has(url);
 });
+
+/**
+ * 一覧モードのカーソルの行のボタンの状態（issue #52）。p と u が見るものと同じ判定にする。
+ * ピンは記事の URL のピンだけ（行の 📌 は記事内のリンクのピンでも立つ）
+ */
+const skimActionState = computed(() => ({
+  urlPinned: currentPinned.value,
+  unread: shownEntry.value !== null && entriesStore.forcedUnread.has(shownEntry.value.id),
+}));
 
 /**
  * 画面に出している記事のリンク一覧の行（issue #32）。先頭が「この記事」。
@@ -945,11 +957,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
         :expanded="expanded"
         :show-original="showOriginal"
         :is-pinned="pins.isMarked"
+        :action-state="skimActionState"
         @select="selectSkimRow"
         @toggle="toggleExpanded()"
         @next-feed="feeds.nextFeed()"
         @prev-feed="feeds.prevFeed()"
         @link="reading.logLink($event)"
+        @action="handle(bindingOf($event))"
       />
       <EntryReader
         v-else

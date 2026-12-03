@@ -264,6 +264,33 @@ export function resolveBinding(event: KeyboardEvent): KeyBinding | null {
   return candidates.find((binding) => (binding.shift ?? false) === event.shiftKey) ?? null;
 }
 
+/**
+ * 一覧モードのカーソルの行にボタンで出す操作（issue #52）。キーの Action のうち、記事 1 件に
+ * 効くもの。**どれもキーが割り当ててあること**（bindingOf で引く。keymap.test.ts で確かめる）
+ */
+export const SKIM_ACTIONS = [
+  'pageDown',
+  'togglePin',
+  'openOriginal',
+  'bookmarkEntry',
+  'toggleTranslation',
+  'toggleLinkList',
+  'markUnread',
+] as const satisfies readonly Action[];
+export type SkimAction = (typeof SKIM_ACTIONS)[number];
+
+/**
+ * その操作に割り当てたキー。画面のボタン（一覧モードの行の操作。issue #52）が、
+ * キーと同じ処理（App.vue の handle）を通るために使う。**ボタンの側で処理を書き直さない。**
+ * キーとボタンで振る舞いが分かれると、ヘルプに書いた動きとボタンの動きが食い違う。
+ * 同じ操作に複数のキーがあれば最初の 1 つ（Space と Shift+Space なら Space）
+ */
+export function bindingOf(action: Action): KeyBinding {
+  const binding = KEYMAP.find((candidate) => candidate.action === action);
+  if (binding === undefined) throw new Error(`${action} にキーが割り当てられていない`);
+  return binding;
+}
+
 export const GROUP_LABELS: Record<KeyBinding['group'], string> = {
   move: '移動',
   read: '読む',

@@ -59,6 +59,60 @@ test('一覧モードのフィードは未読を行で並べ、j / k で移り�
   await expect(page.getByTestId('skim-list')).toBeHidden();
 });
 
+test('カーソルの行には、キーでしかできなかった操作のボタンを出す', async ({ page }) => {
+  const recorder = await mockApi(page, {
+    feeds: { 1: { view: 'list' } },
+    translations: { 11: { title: '朝刊の 1 本目（訳）', body: '<p>訳した本文</p>' } },
+  });
+  await openApp(page);
+
+  // カーソルの行にだけ出す
+  const actions = page.getByTestId('skim-actions-11');
+  await expect(actions).toBeVisible();
+  await expect(page.getByTestId('skim-actions-12')).toBeHidden();
+  // 割り当てたキーを添える
+  await expect(actions.getByTestId('skim-action-togglePin')).toHaveAttribute('title', /（p）/u);
+
+  await actions.getByTestId('skim-action-pageDown').click();
+  await expect(page.getByTestId('skim-body-11')).toContainText('訳した本文');
+  await expect(actions.getByTestId('skim-action-pageDown')).toHaveText('本文を閉じる');
+
+  await actions.getByTestId('skim-action-toggleTranslation').click();
+  await expect(page.getByTestId('skim-row-11')).toContainText('朝刊の 1 本目');
+  await expect(page.getByTestId('skim-row-11')).not.toContainText('（訳）');
+
+  await actions.getByTestId('skim-action-togglePin').click();
+  await expect(page.getByTestId('skim-pinned-11')).toBeVisible();
+  await expect(actions.getByTestId('skim-action-togglePin')).toHaveText('ピンを外す');
+
+  await actions.getByTestId('skim-action-markUnread').click();
+  await expect(actions.getByTestId('skim-action-markUnread')).toHaveText('未読に戻した');
+  await expect
+    .poll(() => recorder.unreadCalls, { timeout: SEND_TIMEOUT })
+    .toContainEqual({ entryId: 11, unread: true });
+
+  await actions.getByTestId('skim-action-toggleLinkList').click();
+  await expect(page.getByTestId('link-close')).toBeVisible();
+});
+
+test('行のピンのボタンは、記事内のリンクのピンでは「外す」にならない', async ({ page }) => {
+  await mockApi(page, {
+    feeds: { 1: { view: 'list' } },
+    bodies: { 11: '<p><a href="https://example.com/ref">参考</a></p>' },
+  });
+  await openApp(page);
+
+  // 記事内のリンクだけをピンすると、行の 📌 は立つが、ボタンは記事のピンを立てる側のまま
+  await page.keyboard.press('l');
+  await page.keyboard.press('j');
+  await page.keyboard.press('p');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('skim-pinned-11')).toBeVisible();
+  await expect(page.getByTestId('skim-actions-11').getByTestId('skim-action-togglePin')).toHaveText(
+    'ピン',
+  );
+});
+
 test('一覧モードの l は、行を開いていなくてもカーソルの記事の本文のリンクを並べる', async ({
   page,
 }) => {

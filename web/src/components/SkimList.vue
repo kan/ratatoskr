@@ -2,6 +2,7 @@
 import { nextTick, ref, watch } from 'vue';
 import type { Entry } from '@shared/types';
 import { classifySwipe, inHorizontalScroller } from '@/lib/swipe';
+import type { SkimAction } from '@/lib/keymap';
 import SkimRow from './SkimRow.vue';
 
 /**
@@ -21,6 +22,8 @@ const props = defineProps<{
   /** 訳した記事で原文を出しているか（t キー。記事を移ると訳文に戻る） */
   showOriginal: boolean;
   isPinned: (entry: Entry) => boolean;
+  /** カーソルの行のボタンの状態（SkimRow の actionState） */
+  actionState: { urlPinned: boolean; unread: boolean };
 }>();
 
 /**
@@ -34,6 +37,8 @@ const emit = defineEmits<{
   nextFeed: [];
   prevFeed: [];
   link: [url: string];
+  /** カーソルの行のボタン。キーと同じ処理に回す（App.vue） */
+  action: [action: SkimAction];
 }>();
 
 const list = ref<HTMLElement | null>(null);
@@ -99,8 +104,10 @@ function onTouchEnd(event: TouchEvent): void {
         :expanded="expanded && index === cursor"
         :pinned="isPinned(entry)"
         :original="showOriginal && index === cursor"
+        :action-state="index === cursor ? actionState : undefined"
         @press="index === cursor ? emit('toggle') : emit('select', entry.id)"
         @link="emit('link', $event)"
+        @action="emit('action', $event)"
       />
     </ol>
   </div>

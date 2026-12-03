@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { KEYMAP, resolveBinding } from './keymap';
+import { bindingOf, KEYMAP, resolveBinding, SKIM_ACTIONS } from './keymap';
+
+describe('一覧モードの行のボタン（issue #52）', () => {
+  it('どの操作にもキーが割り当ててある（無いと行の描画で投げる）', () => {
+    for (const action of SKIM_ACTIONS) expect(() => bindingOf(action)).not.toThrow();
+  });
+
+  it('Space と Shift+Space のように複数あれば最初のキーを引く', () => {
+    expect(bindingOf('pageDown').label).toBe('Space');
+  });
+});
 
 /**
  * ヘルプに載っているキーが実際に効くことの確認。
