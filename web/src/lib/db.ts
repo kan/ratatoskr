@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { isProxy, toRaw } from 'vue';
 import type { Entry, Feed, Pin } from '@shared/types';
 import { SCHEMA_VERSION } from '@shared/types';
 import type { OutboxItem } from '@/stores/outbox';
@@ -205,10 +206,16 @@ export async function loadSnapshot(): Promise<Snapshot> {
  * そのまま渡すと DataCloneError で落ちる。ストアの値を渡されても困らないよう、
  * 保存する側で素のオブジェクトに戻す。
  *
- * Feed / Entry の中身は全て primitive なので、浅いコピーで足りる。
+ * **欄の値も 1 段戻す。** Entry には入れ子の値がある（訳文 translation・音声 audio・
+ * 要約カード digest。issue #42 / #46 / #51）。ストアの記事を浅く写しただけでは、それらが
+ * プロキシのまま残り、u で未読に戻した記事の書き戻しが黙って落ちていた。入れ子は 1 段で、
+ * その中（音声のチャプターの配列など）は元のオブジェクトの側にあるので、toRaw で戻る
  */
-function plain<T extends object>(value: T): T {
-  return { ...value };
+export function plain<T extends object>(value: T): T {
+  const raw = toRaw(value);
+  return Object.fromEntries(
+    Object.entries(raw).map(([key, field]) => [key, isProxy(field) ? toRaw(field) : field]),
+  ) as T;
 }
 
 /** 変わったフィードだけを書き直す。既読が進むたびに全件を書き戻さないため */
