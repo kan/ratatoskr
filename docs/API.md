@@ -35,7 +35,8 @@ export interface Feed {
   transcribeSuggested: boolean; // 音声付きの記事が届いた（勧めるだけ）
   podcast: boolean;           // 音声付きの記事が届いたことがある（文字起こしの入切を出すか）
   digest: boolean;            // 記事に要約カードを添えるか（issue #51）
-  digestSuggested: boolean;   // 直近 1 日の新着が多かった（勧めるだけ）
+  digestSuggested: boolean;   // 直近 1 日の新着が多かった（要約カードと一覧モードを勧めるだけ）
+  view: 'entries' | 'list';   // 開いたときの表示。list は一覧モード（issue #52）
   skimmed: boolean;           // 最近ほとんど読まずに送っている（issue #43。勧めるだけ）
   nsfw: boolean;              // 表示を有効にした端末でしか出さない（issue #23）
 }
@@ -343,7 +344,7 @@ Workers AI の直近 7 日の使用量（issue #51）。購読管理画面が開
 
 ### `PATCH /api/feeds/:id`
 
-`rate`、`folder`、`title`、`disabled`、`fullText`、`nsfw`、`translate`、`transcribe`、`digest` を更新する。`title` はフィードの提供する値を上書きするユーザ指定値。
+`rate`、`folder`、`title`、`disabled`、`fullText`、`nsfw`、`translate`、`transcribe`、`digest`、`view` を更新する。`title` はフィードの提供する値を上書きするユーザ指定値。
 
 `nsfw` を変えると、**そのフィードの記事を指すピンの `nsfw` も同じ値に揃える**（1 つの batch）。記事が保持期間で消えたピンは、どのフィードの記事だったかを引けないので動かさない。
 
@@ -354,6 +355,8 @@ Workers AI の直近 7 日の使用量（issue #51）。購読管理画面が開
 `transcribe` は「Podcast を文字起こしして要約するか」（issue #46）。既定は false で、決めるのはユーザ。対象はフィードごとに音声付きの最新 3 件。入れても手動更新では起こさず、次の cron から取り掛かる。**切っても済んだ文字起こしと要約は捨てない**（訳文と違って原文を置き換えず、作り直すと音声の長さだけ Workers AI を使い直すため）。
 
 `digest` は「記事に要約カードを添えるか」（issue #51）。既定は false で、決めるのはユーザ。入れると未読に新しい記事から作る（手動更新の経路で、1 回 10 件まで。残りは次の取得で作る）。**切ると作ったカードを捨て**、カードの付いていた記事は `updatedEntries` でカード無しに戻して届け直す。
+
+`view` は開いたときの表示（issue #52）。`entries`（既定。1 件ずつ本文を出す）か `list`（一覧モード）。それ以外は 400。表示だけの設定で、記事には触らない。`digest` と勧め（`digestSuggested`）を共にしているので、どちらかを指定すると勧めは止まる。
 
 ### `DELETE /api/feeds/:id`
 
