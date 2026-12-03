@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
-import type { Feed, FeedCandidate, FeedErrorKind } from '@shared/types';
-import { MAIL_FEED_PREFIX, REPOSITORY_URL } from '@shared/types';
+import type { AiPurpose, AiUsage, Feed, FeedCandidate, FeedErrorKind } from '@shared/types';
+import { DIGEST_SUGGEST_THRESHOLD, MAIL_FEED_PREFIX, REPOSITORY_URL } from '@shared/types';
+import { getAiUsage } from '@/lib/api';
 import { bookmarkTemplate, DEFAULT_BOOKMARK_TEMPLATE, saveBookmarkTemplate } from '@/lib/bookmark';
 import { bookmarkletFor } from '@/lib/bookmarklet';
 import { confirmUnsubscribe, isStalled, UNCATEGORIZED } from '@/lib/subscriptions';
@@ -330,6 +331,55 @@ async function toggleTranslate(feed: Feed): Promise<void> {
 }
 
 /**
+ * 要約カードの入切（issue #51）。翻訳と同じく、入れた直後に手動更新の経路で作らせる。
+ * 切ったときはサーバがカードを捨てているので、手元も取り直して消す
+ */
+async function toggleDigest(feed: Feed): Promise<void> {
+  const digest = !feed.digest;
+  await run(async () => {
+    await session.editFeed(feed.id, { digest });
+    if (!digest) {
+      await session.reloadFeedEntries(feed.id);
+      message.value = '要約カードを止めて、作ったカードを消した';
+      return;
+    }
+    await session.refresh(feed.id);
+    // 作れたかどうかはここでは分からない（AI が使えない回は作らずに次の回へ回す）ので、
+    // 作ったとは言い切らない
+    message.value = '要約カードを入れた。未読に作れた分から出る（残りは次の取得で作る）';
+  });
+}
+
+/**
+ * Workers AI の使用量（issue #51）。開いたときに 1 度だけ取る（購読管理を開くたびに
+ * 取りに行かない）。サーバが日と用途ごとに足して返す
+ */
+const usage = ref<AiUsage[] | null>(null);
+const usageError = ref<string | null>(null);
+
+async function loadUsage(open: boolean): Promise<void> {
+  if (!open || usage.value !== null) return;
+  usageError.value = null;
+  try {
+    usage.value = (await getAiUsage()).usage;
+  } catch (err) {
+    usageError.value = err instanceof Error ? err.message : String(err);
+  }
+}
+
+const PURPOSE_LABELS: Record<AiPurpose, string> = {
+  translate: '翻訳',
+  digest: '要約カード',
+  podcast: 'Podcast',
+  other: 'その他',
+};
+
+/** 無料枠は UTC の 0 時で戻るので、日付も UTC で出す */
+function usageDay(day: number): string {
+  return new Date(day * 1000).toISOString().slice(0, 10);
+}
+
+/**
  * 文字起こしの入切（issue #46）。**入れても手動更新で起こさない。** 1 本に数回の cron を
  * 要し、手動更新の応答を何分も待たせることになるので、次の cron からの取り掛かりに任せる。
  * 切っても、済んだ要約は残る（作り直すと無料枠を音声の長さだけ使い直すため）
@@ -619,6 +669,25 @@ async function onOpmlSelected(event: Event): Promise<void> {
                   日本語以外の記事が並んでいる。「翻訳」で日本語に訳して読める
                 </p>
                 <p
+                  v-if="feed.digestSuggested && !feed.digest"
+                  class="text-amber-700 dark:text-amber-500"
+                  :data-testid="`manage-digest-hint-${feed.id}`"
+                >
+                  新着が多い（直近 1 日で {{ DIGEST_SUGGEST_THRESHOLD }}
+                  件以上）。「要約」で記事に要約カードを添えられる
+                </p>
+                <!--
+                  要約しか配信していないフィードは、description の 1〜3 文を要約し直すことになる。
+                  勧めの一行（manage-full-text-hint）と同じ条件で、要約カードを入れているときだけ出す
+                -->
+                <p
+                  v-if="feed.digest && feed.fullTextSuggested && !feed.fullText"
+                  class="text-neutral-500"
+                  :data-testid="`manage-digest-full-text-${feed.id}`"
+                >
+                  本文が要約しか無い。「全文」も入れると要約カードの精度が上がる
+                </p>
+                <p
                   v-if="feed.transcribeSuggested && !feed.transcribe"
                   class="text-amber-700 dark:text-amber-500"
                   :data-testid="`manage-transcribe-hint-${feed.id}`"
@@ -704,6 +773,20 @@ async function onOpmlSelected(event: Event): Promise<void> {
                   翻訳
                 </button>
                 <button
+                  :class="toggleClass(feed.digest)"
+                  :disabled="busy"
+                  :aria-pressed="feed.digest"
+                  :title="
+                    feed.digest
+                      ? '記事に要約カードを添える（入）。Workers AI を記事の数だけ使う'
+                      : '記事に要約カードを添える（切）。Workers AI を記事の数だけ使う'
+                  "
+                  :data-testid="`manage-digest-${feed.id}`"
+                  @click="toggleDigest(feed)"
+                >
+                  要約
+                </button>
+                <button
                   v-if="feed.podcast"
                   :class="toggleClass(feed.transcribe)"
                   :disabled="busy"
@@ -782,6 +865,49 @@ async function onOpmlSelected(event: Event): Promise<void> {
           {{ removable.length }} 件をまとめて解除
         </button>
       </div>
+
+      <!--
+        Workers AI の使用量（issue #51）。翻訳・要約カード・Podcast が同じ無料枠を取り合うので、
+        どれがどれだけ使ったかを見る。neurons は応答から取れないので数えていない
+      -->
+      <details
+        class="mt-3 text-xs"
+        data-testid="ai-usage"
+        @toggle="loadUsage(($event.target as HTMLDetailsElement).open)"
+      >
+        <summary class="cursor-pointer text-neutral-500">Workers AI の使用量（直近 7 日）</summary>
+        <p v-if="usageError" class="mt-1 text-red-700 dark:text-red-400">{{ usageError }}</p>
+        <p v-else-if="usage === null" class="mt-1 text-neutral-500">読み込み中</p>
+        <p v-else-if="usage.length === 0" class="mt-1 text-neutral-500">使っていない</p>
+        <table v-else class="mt-1 w-full border-collapse tabular-nums">
+          <thead class="text-left text-neutral-500">
+            <tr>
+              <th class="py-0.5">日付（UTC）</th>
+              <th class="py-0.5">用途</th>
+              <th class="py-0.5 text-right">回数</th>
+              <th class="py-0.5 text-right">失敗</th>
+              <th class="py-0.5 text-right">入力トークン</th>
+              <th class="py-0.5 text-right">出力トークン</th>
+              <th class="py-0.5 text-right">音声（分）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="row in usage"
+              :key="`${row.day}/${row.purpose}`"
+              :data-testid="`ai-usage-${usageDay(row.day)}-${row.purpose}`"
+            >
+              <td class="py-0.5">{{ usageDay(row.day) }}</td>
+              <td class="py-0.5">{{ PURPOSE_LABELS[row.purpose] }}</td>
+              <td class="py-0.5 text-right">{{ row.calls.toLocaleString('ja-JP') }}</td>
+              <td class="py-0.5 text-right">{{ row.failures.toLocaleString('ja-JP') }}</td>
+              <td class="py-0.5 text-right">{{ row.inputTokens.toLocaleString('ja-JP') }}</td>
+              <td class="py-0.5 text-right">{{ row.outputTokens.toLocaleString('ja-JP') }}</td>
+              <td class="py-0.5 text-right">{{ Math.round(row.audioSeconds / 60) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </details>
 
       <!--
         下段の導線。**1 行にまとめる（issue #8）。** 説明文は title に寄せて、

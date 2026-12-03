@@ -1,4 +1,5 @@
 import type { TranscriptSegment } from '../../shared/types';
+import { withPurpose } from '../lib/ai-usage';
 import {
   appendTranscript,
   completeTranscript,
@@ -127,7 +128,8 @@ export async function transcribePending(
   const targets = await selectTranscriptionTargets(env.DB, LATEST_EPISODES, limit);
   // **仕事が無ければ env.AI に触らない。** 触るだけでリモートへの接続が要る
   if (targets.length === 0) return [];
-  const ai = options.ai ?? env.AI;
+  // 文字起こし・清書・要約をまとめて Podcast の使用量として数える（issue #51）
+  const ai = withPurpose(options.ai ?? env.AI, 'podcast');
 
   // 外向きの要求の行儀（同じホストへは 1 本ずつ・流量の制限を受けたら出さない）は
   // フィードの取得と同じ包みで守る（issue #39）

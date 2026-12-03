@@ -1,7 +1,9 @@
 import type { FeedErrorKind } from '../../shared/types';
+import { DIGEST_SUGGEST_THRESHOLD } from '../../shared/types';
 import {
   markFetchFailure,
   markFetchSuccess,
+  markDigestSuggested,
   markFetchUnchanged,
   markFullTextSuggested,
   markTranscribeSuggested,
@@ -23,6 +25,7 @@ import type { FetchBudget } from './fetch';
 import { fillFullText, looksSummaryOnly, type FullTextOptions } from './fulltext';
 import { createPoliteFetch } from './polite';
 import { needsTranslation, translatePending } from './translate';
+import { digestPending } from './digest';
 import { sanitizeHtml } from './sanitize';
 import { sourceFor } from './source';
 import { titleFromBody } from './title';
@@ -68,6 +71,14 @@ const MAX_FULL_TEXT_PER_RUN = 20;
  */
 const MAX_TRANSLATIONS_PER_RUN = 10;
 
+/**
+ * 1 回の cron で要約カードを作る記事数の上限（全フィード合わせて。issue #51）。
+ *
+ * 1 記事に Workers AI を 1 回呼ぶ。翻訳とは別の枠にする（同じ枠だと、新着の多いフィードの
+ * カードが翻訳の分を食う）
+ */
+const MAX_DIGESTS_PER_RUN = 20;
+
 export interface CrawlOptions {
   now?: number;
   limit?: number;
@@ -82,6 +93,8 @@ export interface CrawlOptions {
   fullTextLimit?: number;
   /** 訳せる記事数の上限。既定は MAX_TRANSLATIONS_PER_RUN */
   translateLimit?: number;
+  /** 要約カードを作れる記事数の上限。既定は MAX_DIGESTS_PER_RUN */
+  digestLimit?: number;
 }
 
 export interface CrawlSummary {
@@ -128,6 +141,7 @@ export async function crawl(env: Env, options: CrawlOptions = {}): Promise<Crawl
   const translateBudget: FetchBudget = {
     remaining: options.translateLimit ?? MAX_TRANSLATIONS_PER_RUN,
   };
+  const digestBudget: FetchBudget = { remaining: options.digestLimit ?? MAX_DIGESTS_PER_RUN };
 
   // Promise.allSettled をチャンクに分けて回す。1 本の失敗で他を巻き込まない
   for (let i = 0; i < targets.length; i += concurrency) {
@@ -140,6 +154,7 @@ export async function crawl(env: Env, options: CrawlOptions = {}): Promise<Crawl
           ai: options.ai ?? env.AI,
           budget,
           translateBudget,
+          digestBudget,
         }),
       ),
     );
@@ -171,6 +186,7 @@ interface FeedResult {
 
 interface CrawlFeedOptions extends FullTextOptions {
   translateBudget: FetchBudget;
+  digestBudget: FetchBudget;
 }
 
 async function crawlFeed(
@@ -205,7 +221,7 @@ async function crawlFeed(
     return {
       inserted: 0,
       failed: false,
-      filled: [...filled, ...(await translate(db, target, options))],
+      filled: [...filled, ...(await enrich(db, target, options))],
     };
   }
 
@@ -265,23 +281,36 @@ async function crawlFeed(
     await fillMissingAudio(db, rows);
     await markTranscribeSuggested(db, target.id);
   }
+  // 新着が多ければ要約カードを勧める（issue #51）。勧めるだけで、作るかはユーザが決める
+  if (!target.digest && !target.digestSettled && inserted > 0) {
+    await markDigestSuggested(db, target.id, now, DIGEST_SUGGEST_THRESHOLD);
+  }
 
-  // **全文を取ってから訳す。** 訳文は読み出す本文（全文があれば全文）から作るので、
-  // 逆の順にすると要約を訳した後で全文が入り、訳し直しになる
+  // **全文を取ってから訳し、要約カードを作る。** どちらも読み出す本文（全文があれば全文）
+  // から作るので、逆の順にすると要約から作った後で全文が入り、作り直しになる
   const { filled } = await fillFullText(db, target, options);
-  return {
-    inserted,
-    failed: false,
-    filled: [...filled, ...(await translate(db, target, options))],
-  };
+  return { inserted, failed: false, filled: [...filled, ...(await enrich(db, target, options))] };
 }
 
-function translate(
+/**
+ * 全文を取った後の仕事（翻訳と要約カード）。書き込んだ記事の id を返す。
+ *
+ * 2 つは互いに依存しない（要約カードは訳文ではなく原文から作る）ので並べて進める。
+ * 両方が同じ記事に書いたときは id を 1 つにまとめる。
+ *
+ * **メールの取り込み（src/mail/ingest.ts）もここを通す。** メールのフィードはクロールの
+ * 対象から外してあるので、後の仕事を足したときに片方だけに書き足すと、メールにだけ効かない
+ */
+export async function enrich(
   db: D1Database,
-  target: CrawlTarget,
-  options: CrawlFeedOptions,
+  target: Pick<CrawlTarget, 'id' | 'translate' | 'digest'>,
+  options: Pick<CrawlFeedOptions, 'ai' | 'translateBudget' | 'digestBudget'>,
 ): Promise<number[]> {
-  return translatePending(db, target, { ai: options.ai, budget: options.translateBudget });
+  const [translated, digested] = await Promise.all([
+    translatePending(db, target, { ai: options.ai, budget: options.translateBudget }),
+    digestPending(db, target, { ai: options.ai, budget: options.digestBudget }),
+  ]);
+  return [...new Set([...translated, ...digested])];
 }
 
 /**

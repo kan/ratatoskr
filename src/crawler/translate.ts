@@ -1,8 +1,9 @@
 import { selectUntranslated, updateTranslations } from '../db/entries';
+import { withPurpose } from '../lib/ai-usage';
 import { errorMessage } from '../lib/errors';
 import { readAnswer, readJsonArray, TEXT_MODEL } from './choose';
 import { releaseBudget, reserveBudget, type FetchBudget } from './fetch';
-import { elementScope, htmlResponse } from './rewriter';
+import { CODE_TAGS, elementScope, htmlResponse } from './rewriter';
 import { escapeHtml, sanitizeHtml } from './sanitize';
 import { normalizeText } from './title';
 
@@ -27,9 +28,6 @@ const CHUNK_CHARS = 3000;
 
 /** 1 記事に使う問い合わせの上限。収まらない長さの記事は訳さない（too_long） */
 const MAX_CHUNKS = 4;
-
-/** 訳さない要素。中のテキストは断片として拾わない */
-const KEEP_TAGS = 'pre, code, kbd, samp, var, script, style';
 
 const SYSTEM_PROMPT = [
   'You translate text fragments of a web article into natural Japanese.',
@@ -213,7 +211,8 @@ async function walkText(html: string, visit: (raw: string) => string | null): Pr
   let kept = 0;
   let buffer = '';
   const rewriter = new HTMLRewriter()
-    .on(KEEP_TAGS, {
+    // 訳さない要素。中のテキストは断片として拾わない
+    .on(CODE_TAGS, {
       element(element) {
         elementScope(
           element,
@@ -268,7 +267,7 @@ export async function translatePending(
   const targets = await selectUntranslated(db, feed.id, limit);
   releaseBudget(options.budget, limit - targets.length);
 
-  const ai = options.ai;
+  const ai = withPurpose(options.ai, 'translate');
   // 記事は互いに依存しないので並べて訳す（1 フィード 5 件まで。待ちは CPU 時間に計上されない）
   const outcomes = await Promise.all(
     targets.map(async (target) => {

@@ -696,3 +696,136 @@ describe('crawl（翻訳）', () => {
     expect(twice.filter((e) => e.translated_body !== null)).toHaveLength(2);
   });
 });
+
+/** 要約カード（issue #51） */
+describe('crawl（要約カード）', () => {
+  const FEED = `<?xml version="1.0"?>
+<rss version="2.0"><channel><title>Tech Blog</title><link>https://blog.example.com/</link>
+  <item><title>Lambda を試した</title><link>https://blog.example.com/2</link>
+    <guid>https://blog.example.com/2</guid><description>&lt;p&gt;Lambda で関数を動かした。&lt;/p&gt;&lt;pre&gt;code&lt;/pre&gt;</description></item>
+  <item><title>S3 の新機能</title><link>https://blog.example.com/1</link>
+    <guid>https://blog.example.com/1</guid><description>&lt;p&gt;S3 に新しい機能が入った。&lt;/p&gt;</description></item>
+</channel></rss>`;
+  const ANSWER = {
+    kind: 'update',
+    topics: ['S3'],
+    tldr: '新機能の紹介。',
+    takeaway: '便利になる。',
+  };
+  const ai = {
+    run: () => Promise.resolve({ response: JSON.stringify(ANSWER) }),
+  } as unknown as Ai;
+  const blog = () => stubFetch(() => xmlResponse(FEED));
+
+  it('入れたフィードは、取り込んだその回にカードを作る', async () => {
+    const id = await seedFeed(env.DB, 'https://blog.example.com/feed', { digest: 1 });
+
+    const summary = await crawl(env, { now: NOW, feedIds: [id], fetchImpl: blog().fetch, ai });
+
+    const entries = await getEntryRows(env.DB, id);
+    const cards = entries.map((entry) => JSON.parse(entry.digest ?? 'null') as unknown);
+    expect(cards[0]).toEqual({
+      ...ANSWER,
+      chars: 'S3に新しい機能が入った。'.length,
+      codeBlocks: 0,
+      images: 0,
+    });
+    expect(cards[1]).toMatchObject({ codeBlocks: 1 });
+    expect(entries.every((entry) => entry.body_updated_at !== null)).toBe(true);
+    expect(summary.filledEntryIds).toHaveLength(2);
+  });
+
+  it('入れていないフィードには作らない', async () => {
+    const id = await seedFeed(env.DB, 'https://blog.example.com/feed');
+    await crawl(env, { now: NOW, feedIds: [id], fetchImpl: blog().fetch, ai });
+    expect((await getEntryRows(env.DB, id)).every((e) => e.digest === null)).toBe(true);
+  });
+
+  it('AI が使えない回は印を付けず、次の回に作る。読めない応答には印を付ける', async () => {
+    const id = await seedFeed(env.DB, 'https://blog.example.com/feed', { digest: 1 });
+    const down = { run: () => Promise.reject(new Error('quota')) } as unknown as Ai;
+
+    await crawl(env, { now: NOW, feedIds: [id], fetchImpl: blog().fetch, ai: down });
+    expect((await getEntryRows(env.DB, id)).every((e) => e.digest === null)).toBe(true);
+
+    const broken = { run: () => Promise.resolve({ response: '無理' }) } as unknown as Ai;
+    await crawl(env, { now: NOW + 3600, feedIds: [id], fetchImpl: blog().fetch, ai: broken });
+    expect((await getEntryRows(env.DB, id)).every((e) => e.digest === '')).toBe(true);
+  });
+
+  it('作っている間に切られたら、カードを書き戻さない', async () => {
+    const id = await seedFeed(env.DB, 'https://blog.example.com/feed', { digest: 1 });
+    const slow = {
+      run: async () => {
+        await env.DB.prepare('UPDATE feeds SET digest = 0 WHERE id = ?').bind(id).run();
+        return { response: JSON.stringify(ANSWER) };
+      },
+    } as unknown as Ai;
+
+    await crawl(env, { now: NOW, feedIds: [id], fetchImpl: blog().fetch, ai: slow });
+
+    expect((await getEntryRows(env.DB, id)).every((e) => e.digest === null)).toBe(true);
+  });
+
+  it('回の上限を超えた分は残し、次の回に新しい記事から作る', async () => {
+    const id = await seedFeed(env.DB, 'https://blog.example.com/feed', { digest: 1 });
+
+    await crawl(env, { now: NOW, feedIds: [id], fetchImpl: blog().fetch, ai, digestLimit: 1 });
+    const once = await getEntryRows(env.DB, id);
+    expect(once.map((e) => e.digest !== null)).toEqual([false, true]);
+
+    await crawl(env, { now: NOW + 3600, feedIds: [id], fetchImpl: blog().fetch, ai });
+    expect((await getEntryRows(env.DB, id)).every((e) => e.digest !== null)).toBe(true);
+  });
+
+  it('既読の記事には作らない', async () => {
+    const id = await seedFeed(env.DB, 'https://blog.example.com/feed');
+    await crawl(env, { now: NOW, feedIds: [id], fetchImpl: blog().fetch, ai });
+    const entries = await getEntryRows(env.DB, id);
+    await setReadSeq(env.DB, id, entries[0].id);
+    await env.DB.prepare('UPDATE feeds SET digest = 1 WHERE id = ?').bind(id).run();
+
+    await crawl(env, { now: NOW + 3600, feedIds: [id], fetchImpl: blog().fetch, ai });
+
+    expect((await getEntryRows(env.DB, id)).map((e) => e.digest !== null)).toEqual([false, true]);
+  });
+
+  /** 公開日が now から seconds 前の記事を count 件並べたフィード */
+  function busyFeed(count: number, seconds: number): string {
+    const items = Array.from(
+      { length: count },
+      (_, i) => `<item><title>記事 ${i}</title><link>https://busy.example.com/${i}</link>
+        <guid>https://busy.example.com/${i}</guid>
+        <pubDate>${new Date((NOW - seconds) * 1000).toUTCString()}</pubDate>
+        <description>本文</description></item>`,
+    ).join('');
+    return `<?xml version="1.0"?><rss version="2.0"><channel><title>Busy</title>
+      <link>https://busy.example.com/</link>${items}</channel></rss>`;
+  }
+
+  it('直近 1 日の新着が 20 件あれば勧める。古い記事をまとめて取り込んだだけでは勧めない', async () => {
+    const busy = await seedFeed(env.DB, 'https://busy.example.com/feed');
+    await crawl(env, {
+      now: NOW,
+      feedIds: [busy],
+      fetchImpl: stubFetch(() => xmlResponse(busyFeed(20, 3600))).fetch,
+    });
+    expect((await getFeedRow(env.DB, busy)).digest_suggested).toBe(1);
+
+    const old = await seedFeed(env.DB, 'https://old.example.com/feed');
+    await crawl(env, {
+      now: NOW,
+      feedIds: [old],
+      fetchImpl: stubFetch(() => xmlResponse(busyFeed(30, 3 * 86_400))).fetch,
+    });
+    expect((await getFeedRow(env.DB, old)).digest_suggested).toBe(0);
+
+    const few = await seedFeed(env.DB, 'https://few.example.com/feed');
+    await crawl(env, {
+      now: NOW,
+      feedIds: [few],
+      fetchImpl: stubFetch(() => xmlResponse(busyFeed(19, 3600))).fetch,
+    });
+    expect((await getFeedRow(env.DB, few)).digest_suggested).toBe(0);
+  });
+});

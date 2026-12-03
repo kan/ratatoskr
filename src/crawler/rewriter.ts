@@ -17,6 +17,12 @@
 // ハンドラからは落とせないので、渡す前に削っておく
 const LEADING_DOCTYPE = /^\uFEFF?\s*<!doctype[^>]*>/i;
 
+/**
+ * コードと、文章でない要素。LLM に渡すテキストを拾うときに中を飛ばす（翻訳は訳さずに残し、
+ * 要約カードは材料にしない）。どちらも同じ「LLM に見せない」の意味なので、1 つの一覧で持つ
+ */
+export const CODE_TAGS = 'pre, code, kbd, samp, var, script, style';
+
 export function htmlResponse(html: string): Response {
   return new Response(html.replace(LEADING_DOCTYPE, ''), {
     headers: { 'content-type': 'text/html; charset=utf-8' },

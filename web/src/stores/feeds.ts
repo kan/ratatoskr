@@ -449,6 +449,8 @@ export const useFeedsStore = defineStore('feeds', () => {
     local.transcribe = feed.transcribe;
     local.transcribeSuggested = feed.transcribeSuggested;
     local.podcast = feed.podcast;
+    local.digest = feed.digest;
+    local.digestSuggested = feed.digestSuggested;
     local.skimmed = feed.skimmed;
     syncUnreadCount(local);
     if (index === feedIndex.value) absorbNewEntries();

@@ -1,4 +1,5 @@
 import type {
+  AiUsageResponse,
   ApiErrorBody,
   BootstrapResponse,
   CreateFeedRequest,
@@ -142,6 +143,11 @@ export function getEntries(params: EntriesParams = {}): Promise<EntriesResponse>
  */
 export function getTranscript(entryId: number): Promise<TranscriptResponse> {
   return get<TranscriptResponse>(`/entries/${entryId}/transcript`);
+}
+
+/** Workers AI の直近 7 日の使用量（issue #51）。購読管理画面が開いたときにだけ取る */
+export function getAiUsage(): Promise<AiUsageResponse> {
+  return get<AiUsageResponse>('/ai-usage');
 }
 
 /**

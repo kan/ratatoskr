@@ -1,4 +1,5 @@
 import { authenticate } from '../lib/auth';
+import { aiUsage } from './ai-usage';
 import { jsonError, toErrorResponse } from '../lib/errors';
 import { bootstrap } from './bootstrap';
 import { entries } from './entries';
@@ -39,6 +40,7 @@ const ROUTES: Record<string, Handler> = {
   'POST /api/pins': createPin,
   'DELETE /api/pins/:id': (_request, env, id) => removePin(env, id),
   'GET /api/opml': (_request, env) => exportOpml(env),
+  'GET /api/ai-usage': (_request, env) => aiUsage(env),
   'POST /api/opml': importOpml,
 };
 

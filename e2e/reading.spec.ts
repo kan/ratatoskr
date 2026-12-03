@@ -25,6 +25,40 @@ test('訳した記事は訳文で出し、t で原文に切り替え、記事を
   await expect(title).toHaveText('朝刊の 1 本目（訳）');
 });
 
+test('要約カードは本文の上に文字として出し、見出しは記事のまま残す（issue #51）', async ({
+  page,
+}) => {
+  await mockApi(page, {
+    digests: {
+      11: {
+        kind: 'howto',
+        topics: ['Lambda', 'S3'],
+        tldr: '<b>S3</b> のイベントで Lambda を動かした。',
+        takeaway: '設定は 3 か所で済む。',
+        chars: 3200,
+        codeBlocks: 2,
+        images: 0,
+      },
+    },
+  });
+  await openApp(page);
+
+  await expect(page.getByTestId('entry-title')).toHaveText('朝刊の 1 本目');
+  const card = page.getByTestId('digest');
+  await expect(card.getByTestId('digest-kind')).toHaveText('やってみた');
+  await expect(card).toContainText('Lambda');
+  // LLM の出力はタグとして解釈しない
+  await expect(card.getByTestId('digest-tldr')).toHaveText(
+    '<b>S3</b> のイベントで Lambda を動かした。',
+  );
+  await expect(card.getByTestId('digest-size')).toHaveText('3,200 字 / コード 2');
+
+  // カードの無い記事には出さない
+  await page.keyboard.press('j');
+  await expect(page.getByTestId('entry-title')).toHaveText('朝刊の 2 本目');
+  await expect(page.getByTestId('digest')).toBeHidden();
+});
+
 test('記事を移ると表示していた時間を、v で元記事を開いたことを送る', async ({ page, context }) => {
   const api = await mockApi(page);
   await openApp(page);

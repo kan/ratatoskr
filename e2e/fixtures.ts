@@ -6,6 +6,7 @@ import type {
   EntriesResponse,
   Entry,
   EntryAudio,
+  EntryDigest,
   Feed,
   FeedResponse,
   FetchFeedResponse,
@@ -51,6 +52,8 @@ function feed(id: number, title: string, rate: number, unreadCount: number): Fee
     transcribe: false,
     transcribeSuggested: false,
     podcast: false,
+    digest: false,
+    digestSuggested: false,
     skimmed: false,
     nsfw: false,
   };
@@ -195,6 +198,8 @@ export interface MockOptions {
   translations?: Record<number, { title: string; body: string }>;
   /** 記事 id → 音声（issue #46）。Podcast のエピソードとして配る */
   audio?: Record<number, EntryAudio>;
+  /** 記事 id → 要約カード（issue #51） */
+  digests?: Record<number, EntryDigest>;
 }
 
 /**
@@ -230,11 +235,13 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Ap
     ...ENTRIES.map((e) => {
       const translation = options.translations?.[e.id];
       const audio = options.audio?.[e.id];
+      const digest = options.digests?.[e.id];
       return {
         ...e,
         body: options.bodies?.[e.id] ?? e.body,
         ...(translation === undefined ? {} : { translation }),
         ...(audio === undefined ? {} : { audio }),
+        ...(digest === undefined ? {} : { digest }),
       };
     }),
     ...Array.from({ length: options.extraEntries ?? 0 }, (_, i) =>

@@ -6,7 +6,7 @@ import type {
   RecipeSource,
 } from '../../shared/types';
 import { isRecipeSource, MAIL_FEED_PREFIX } from '../../shared/types';
-import { CLEAR_FULL_BODIES, CLEAR_TRANSLATIONS } from './entries';
+import { CLEAR_DIGESTS, CLEAR_FULL_BODIES, CLEAR_TRANSLATIONS } from './entries';
 import { RESET_TRANSCRIPT_FAILURES, RETRY_FAILED_TRANSCRIPTS } from './transcripts';
 import { COPY_NSFW_TO_PINS } from './pins';
 import { UNREAD_COUNT_SUBQUERY } from './unread';
@@ -38,6 +38,8 @@ interface FeedRow {
   translate_suggested: number;
   transcribe: number;
   transcribe_suggested: number;
+  digest: number;
+  digest_suggested: number;
   skimmed: number;
   nsfw: number;
 }
@@ -68,6 +70,8 @@ function toFeed(row: FeedRow): Feed {
     transcribe: row.transcribe === 1,
     transcribeSuggested: row.transcribe_suggested === 1,
     podcast: isPodcast(row.transcribe_suggested),
+    digest: row.digest === 1,
+    digestSuggested: row.digest_suggested === 1,
     skimmed: row.skimmed === 1,
     nsfw: row.nsfw === 1,
   };
@@ -77,7 +81,7 @@ const FEED_COLUMNS = `f.id, f.url, f.site_url, f.title, f.icon_url, f.rate, f.fo
               f.last_fetched_at, f.last_error, f.last_error_kind, f.consecutive_failures,
               f.disabled, f.full_text, f.full_text_suggested, f.full_text_blocked,
               f.recipe_source, f.translate, f.translate_suggested, f.transcribe,
-              f.transcribe_suggested, f.skimmed, f.nsfw`;
+              f.transcribe_suggested, f.digest, f.digest_suggested, f.skimmed, f.nsfw`;
 
 /**
  * 全フィードを未読数付きで返す。
@@ -213,14 +217,24 @@ export async function ensureMailFeed(
   db: D1Database,
   feed: { url: string; title: string },
   now: number,
-): Promise<{ id: number; disabled: boolean; translate: boolean }> {
-  const [, selected] = await db.batch<{ id: number; disabled: number; translate: number }>([
+): Promise<{ id: number; disabled: boolean; translate: boolean; digest: boolean }> {
+  const [, selected] = await db.batch<{
+    id: number;
+    disabled: number;
+    translate: number;
+    digest: number;
+  }>([
     bindNewFeed(db.prepare(INSERT_FEED), { ...feed, siteUrl: null, rate: 3, folder: '' }, now),
-    db.prepare('SELECT id, disabled, translate FROM feeds WHERE url = ?').bind(feed.url),
+    db.prepare('SELECT id, disabled, translate, digest FROM feeds WHERE url = ?').bind(feed.url),
   ]);
   const row = selected.results[0];
   if (row === undefined) throw new Error(`メールのフィードを作れない: ${feed.url}`);
-  return { id: row.id, disabled: row.disabled === 1, translate: row.translate === 1 };
+  return {
+    id: row.id,
+    disabled: row.disabled === 1,
+    translate: row.translate === 1,
+    digest: row.digest === 1,
+  };
 }
 
 // D1 の 1 バッチが際限なく膨らまないように区切る（insertEntries と同じ考え方）
@@ -263,6 +277,8 @@ export interface FeedSettings {
   translate?: boolean;
   /** Podcast を文字起こしして要約するか（issue #46） */
   transcribe?: boolean;
+  /** 記事に要約カードを添えるか（issue #51） */
+  digest?: boolean;
 }
 
 /**
@@ -323,6 +339,10 @@ export async function updateFeedSettings(
     assignments.push('transcribe = ?', 'transcribe_suggested = 2');
     params.push(settings.transcribe ? 1 : 0);
   }
+  if (settings.digest !== undefined) {
+    assignments.push('digest = ?', 'digest_suggested = 2');
+    params.push(settings.digest ? 1 : 0);
+  }
   // 無効化を解除したら次の cron で拾えるようにする。
   // 連続失敗で自動的に無効化されたフィードを、手で戻せるようにするため
   if (settings.disabled === false) {
@@ -346,6 +366,11 @@ export async function updateFeedSettings(
   // 他の端末には訳文が出続ける。入れ直したときは訳し直す
   if (settings.translate === false) {
     statements.push(db.prepare(CLEAR_TRANSLATIONS).bind(Math.floor(Date.now() / 1000), id));
+  }
+  // 要約カードをやめたらカードも捨てる（issue #51）。捨てないと「切ったのにカードが
+  // 出ている」状態になる。入れ直したときは作り直す
+  if (settings.digest === false) {
+    statements.push(db.prepare(CLEAR_DIGESTS).bind(Math.floor(Date.now() / 1000), id));
   }
   // 入れ直したら、諦めていたエピソードもやり直す。Workers AI の障害が長引くと、
   // 失敗を数えて諦めたエピソードが残る（src/crawler/transcribe.ts の MAX_FAILURES）
@@ -393,6 +418,13 @@ export interface CrawlTarget {
   fullTextBlocked: boolean;
   /** 日本語以外の記事を訳すか（issue #42） */
   translate: boolean;
+  /** 記事に要約カードを添えるか（issue #51） */
+  digest: boolean;
+  /**
+   * 要約カードを勧めるかどうか、もう決まっているか（勧めた・ユーザが決めた）。決まって
+   * いれば取り込みのたびに新着を数え直さない
+   */
+  digestSettled: boolean;
   /**
    * 音声付きの記事が届いたことを、もう知っているか（issue #46。Feed.podcast と同じ判定）。
    * 知らなければ、取り込みで文字起こしを勧め、取り込み済みの記事にも音声を書き足す
@@ -419,6 +451,8 @@ interface CrawlTargetRow {
   recipe: string | null;
   recipe_source: string | null;
   translate: number;
+  digest: number;
+  digest_suggested: number;
   transcribe_suggested: number;
 }
 
@@ -446,6 +480,8 @@ function toCrawlTarget(row: CrawlTargetRow): CrawlTarget {
     fullTextSelector: row.full_text_selector,
     fullTextBlocked: row.full_text_blocked === 1,
     translate: row.translate === 1,
+    digest: row.digest === 1,
+    digestSettled: row.digest_suggested !== 0,
     podcast: isPodcast(row.transcribe_suggested),
     recipe: row.recipe,
     recipeSource: isRecipeSource(row.recipe_source) ? row.recipe_source : null,
@@ -454,7 +490,8 @@ function toCrawlTarget(row: CrawlTargetRow): CrawlTarget {
 
 const CRAWL_COLUMNS = `id, url, title, site_url, etag, last_modified, content_hash,
          fetch_interval, consecutive_failures, full_text, full_text_selector,
-         full_text_blocked, recipe, recipe_source, translate, transcribe_suggested`;
+         full_text_blocked, recipe, recipe_source, translate, digest, digest_suggested,
+         transcribe_suggested`;
 
 /**
  * 期限が来たフィードを古い順に取る。LIMIT は必ず付ける
@@ -633,6 +670,39 @@ export async function markTranscribeSuggested(db: D1Database, id: number): Promi
   await db
     .prepare('UPDATE feeds SET transcribe_suggested = 1 WHERE id = ? AND transcribe_suggested = 0')
     .bind(id)
+    .run();
+}
+
+/**
+ * 直近 1 日の新着が多ければ、要約カードを勧める（issue #51）。勧めるだけで作りはしない。
+ *
+ * 数えるのは**取り込みも公開も直近 1 日の記事。** 取り込んだ時刻だけで数えると、購読した
+ * 直後の 1 回目（過去の記事がまとめて入る）でどのフィードにも勧めが出る。公開日の無い
+ * 記事は取り込んだ時刻で数える。
+ *
+ * **フィードの記事を全て読まない。** id は取り込みの順に振られるので、直近 1 日に取り込んだ
+ * 最小の id（stored_at の索引で引く）から先だけを (feed_id, id) の索引で辿り、件数の目安に
+ * 届いたら打ち切る。全件を数えると、勧めたい新着の多いフィードほど読む行が増える
+ */
+export async function markDigestSuggested(
+  db: D1Database,
+  id: number,
+  now: number,
+  threshold: number,
+): Promise<void> {
+  const since = now - 86_400;
+  await db
+    .prepare(
+      `UPDATE feeds SET digest_suggested = 1
+        WHERE id = ?1 AND digest_suggested = 0 AND digest = 0
+          AND (SELECT COUNT(*) FROM (
+                SELECT 1 FROM entries
+                 WHERE feed_id = ?1
+                   AND id >= (SELECT MIN(id) FROM entries WHERE stored_at >= ?2)
+                   AND COALESCE(published_at, stored_at) >= ?2
+                 LIMIT ?3)) >= ?3`,
+    )
+    .bind(id, since, threshold)
     .run();
 }
 

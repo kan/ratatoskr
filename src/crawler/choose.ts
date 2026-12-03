@@ -1,4 +1,4 @@
-import { parseJson } from '../lib/json';
+import { asObject, parseJson } from '../lib/json';
 import type { Candidate } from './extract';
 
 /**
@@ -126,6 +126,14 @@ export function readJsonArray(answer: string): unknown[] | null {
   if (from < 0 || to <= from) return null;
   const parsed = parseJson(answer.slice(from, to + 1));
   return Array.isArray(parsed) ? parsed : null;
+}
+
+/** 応答から JSON のオブジェクトを読む。readJsonArray の `{` `}` 版。読めなければ null */
+export function readJsonObject(answer: string): Record<string, unknown> | null {
+  const from = answer.indexOf('{');
+  const to = answer.lastIndexOf('}');
+  if (from < 0 || to <= from) return null;
+  return asObject(parseJson(answer.slice(from, to + 1)));
 }
 
 /**

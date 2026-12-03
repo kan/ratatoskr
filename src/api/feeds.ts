@@ -223,6 +223,7 @@ export async function updateFeed(request: Request, env: Env, id: number): Promis
     ...(input.transcribe === undefined
       ? {}
       : { transcribe: parseBoolean(input.transcribe, 'transcribe') }),
+    ...(input.digest === undefined ? {} : { digest: parseBoolean(input.digest, 'digest') }),
   };
 
   if (!(await updateFeedSettings(env.DB, id, settings))) {

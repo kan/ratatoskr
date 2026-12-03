@@ -85,6 +85,13 @@ export interface Feed {
   /** 音声付きの記事が届いた。購読管理画面で文字起こしを勧めるのに使う */
   transcribeSuggested: boolean;
   /**
+   * 記事に要約カードを添えるか（issue #51）。既定は false で、決めるのはユーザ
+   * （Workers AI の無料枠を記事の数だけ使うため）
+   */
+  digest: boolean;
+  /** 直近 1 日の新着が多かった。購読管理画面で要約カードを勧めるのに使う */
+  digestSuggested: boolean;
+  /**
    * Podcast か（音声付きの記事が届いたことがある、または文字起こしを入れた）。
    * 購読管理画面で「文字起こし」の入切を出すかに使う。勧めを断った後も入れ直せるように、
    * 勧め（transcribeSuggested）とは別に持つ
@@ -119,6 +126,46 @@ export interface Entry {
   translation?: { title: string; body: string };
   /** Podcast のエピソードの音声（issue #46）。音声付きの記事だけに付く */
   audio?: EntryAudio;
+  /** 要約カード（issue #51）。要約カードを入れたフィードの、作り終えた記事だけに付く */
+  digest?: EntryDigest;
+}
+
+/**
+ * 要約カードの記事の種類。**ブログをまたいで同じ印で流し読みできるよう、5 つに固定する**
+ * （フィードごとに足せるようにはしない）。
+ * howto … やってみた / update … アップデートの紹介 / report … イベントレポート /
+ * explain … 解説 / other … その他
+ */
+export const DIGEST_KINDS = ['howto', 'update', 'report', 'explain', 'other'] as const;
+export type DigestKind = (typeof DIGEST_KINDS)[number];
+
+export function isDigestKind(value: unknown): value is DigestKind {
+  return (DIGEST_KINDS as readonly unknown[]).includes(value);
+}
+
+/**
+ * 直近 1 日の新着がこの件数以上あれば、要約カードを勧める（issue #51）。見出しを流し読みする
+ * だけでは追いつかない量の目安。勧める側（クローラ）と勧めの文言（購読管理画面）で同じ値を見る
+ */
+export const DIGEST_SUGGEST_THRESHOLD = 20;
+
+/**
+ * 要約カード（issue #51）。**HTML ではなく値で持つ。** 中身は LLM の出力なので、画面は
+ * 文字として描くだけで v-html にもサニタイズにも通さない（TranscriptSummary と同じ扱い）
+ */
+export interface EntryDigest {
+  kind: DigestKind;
+  /** 対象のサービスや技術。3 個まで */
+  topics: string[];
+  /** 何をした記事か。1〜2 文 */
+  tldr: string;
+  /** 結論・わかったこと。1 文 */
+  takeaway: string;
+  // 以下は AI を使わずに本文から数える
+  /** 本文の文字数（コードを除く）。読み終えるまでの目安 */
+  chars: number;
+  codeBlocks: number;
+  images: number;
 }
 
 /** チャプター（Podlove Simple Chapters） */
@@ -356,6 +403,8 @@ export interface UpdateFeedRequest {
   translate?: boolean;
   /** Podcast を文字起こしして要約するか（issue #46） */
   transcribe?: boolean;
+  /** 記事に要約カードを添えるか（issue #51） */
+  digest?: boolean;
 }
 
 export interface FeedResponse {
@@ -409,6 +458,38 @@ export interface ApiErrorBody {
     code: string;
     message: string;
   };
+}
+
+/**
+ * Workers AI を何に使ったか（issue #51）。other は本文の位置決めと取得定義の推定
+ * （どちらもフィードにつき 1 回だけ呼ぶ）
+ */
+export const AI_PURPOSES = ['translate', 'digest', 'podcast', 'other'] as const;
+export type AiPurpose = (typeof AI_PURPOSES)[number];
+
+export function isAiPurpose(value: unknown): value is AiPurpose {
+  return (AI_PURPOSES as readonly unknown[]).includes(value);
+}
+
+/** 1 日・1 用途ぶんの使用量（モデルは足し合わせる）。neurons は応答から取れないので数えていない */
+export interface AiUsage {
+  /** UTC の 0 時の Unix 秒（Workers AI の無料枠は UTC の 0 時で戻る） */
+  day: number;
+  purpose: AiPurpose;
+  /** 呼び出した回数（失敗も含む） */
+  calls: number;
+  /** そのうち失敗した（障害・無料枠切れ）回数 */
+  failures: number;
+  inputTokens: number;
+  outputTokens: number;
+  /** 文字起こしした音声の秒数 */
+  audioSeconds: number;
+}
+
+/** GET /api/ai-usage */
+export interface AiUsageResponse {
+  /** 新しい日から。同じ日の中は用途の順 */
+  usage: AiUsage[];
 }
 
 export interface HealthResponse {

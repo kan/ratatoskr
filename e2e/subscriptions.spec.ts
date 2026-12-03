@@ -154,6 +154,61 @@ test('全文取得を入れると、その場で取りに行く', async ({ page 
 });
 
 /**
+ * 要約カード（issue #51）。作り方は Vitest（src/crawler/digest.test.ts）で見ているので、
+ * ここでは画面から入切できてその場で作りに行くことと、全文取得を勧めることだけを見る
+ */
+test('要約カードを入れるとその場で作りに行き、要約だけのフィードには全文取得も勧める', async ({
+  page,
+}) => {
+  const recorder = await mockApi(page);
+  await openApp(page);
+  await page.getByTestId('open-manager').click();
+
+  await expect(page.getByTestId('manage-digest-full-text-2')).toBeHidden();
+  await page.getByTestId('manage-digest-2').click();
+
+  await expect.poll(() => recorder.updates).toEqual([{ id: 2, params: { digest: true } }]);
+  await expect.poll(() => recorder.refetched).toEqual([2]);
+  await expect(page.getByTestId('manage-digest-2')).toHaveAttribute('aria-pressed', 'true');
+  // フィード 2 は要約しか配信していない
+  await expect(page.getByTestId('manage-digest-full-text-2')).toBeVisible();
+  await expect(page.getByTestId('manage-digest-full-text-1')).toBeHidden();
+});
+
+test('Workers AI の使用量は、開いたときに取って用途ごとに出す', async ({ page }) => {
+  await mockApi(page);
+  let calls = 0;
+  const day = Date.UTC(2026, 11, 3) / 1000;
+  await page.route('**/api/ai-usage', async (route) => {
+    calls += 1;
+    const row = { day, failures: 0, inputTokens: 1000, outputTokens: 100, audioSeconds: 0 };
+    await route.fulfill({
+      json: {
+        usage: [
+          { ...row, purpose: 'digest', calls: 5, failures: 1, inputTokens: 2000 },
+          { ...row, purpose: 'podcast', calls: 1, audioSeconds: 600 },
+        ],
+      },
+    });
+  });
+  await openApp(page);
+  await page.getByTestId('open-manager').click();
+  expect(calls).toBe(0);
+
+  await page.getByTestId('ai-usage').locator('summary').click();
+
+  const digest = page.getByTestId('ai-usage-2026-12-03-digest');
+  await expect(digest).toContainText('要約カード');
+  await expect(digest.locator('td').nth(2)).toHaveText('5');
+  await expect(digest.locator('td').nth(3)).toHaveText('1');
+  await expect(digest.locator('td').nth(4)).toHaveText('2,000');
+  await expect(page.getByTestId('ai-usage-2026-12-03-podcast').locator('td').nth(6)).toHaveText(
+    '10',
+  );
+  expect(calls).toBe(1);
+});
+
+/**
  * 購読の絞り込み（issue #1）。購読が増えると、目的の 1 件に辿り着く手間が
  * 操作の大半を占める。
  */

@@ -1,4 +1,5 @@
 import { RETENTION_DAYS } from '../shared/types';
+import { deleteOldAiUsage } from './db/ai-usage';
 import { deleteExpiredEntries } from './db/entries';
 import { deleteOldReadingEvents, refreshSkimmedFeeds } from './db/events';
 import { deleteStaleRobots } from './db/robots';
@@ -59,11 +60,13 @@ export async function purgeExpiredEntries(
   // 記事と同じ保持期間だけ置いてから捨てる。購読を外したサイトの分が積み上がらないように
   // 読み方のデータ（issue #43）は記事より長く持つ（記事は消えても、どのフィードを
   // どう読んだかは残す価値がある）。印は直近の保持期間ぶんで付け直す。
-  // 3 つは互いに依存しない（印は保持期間ぶんしか見ないので、1 年より古い行の掃除と競わない）
+  // Workers AI の使用量（issue #51）も記事と同じ保持期間で捨てる。画面が出すのは直近 7 日だけ。
+  // 4 つは互いに依存しない（印は保持期間ぶんしか見ないので、1 年より古い行の掃除と競わない）
   const [robots] = await Promise.all([
     deleteStaleRobots(env.DB, before),
     deleteOldReadingEvents(env.DB, now - READING_EVENTS_DAYS * 86_400),
     refreshSkimmedFeeds(env.DB, before),
+    deleteOldAiUsage(env.DB, before),
   ]);
 
   let deleted = 0;

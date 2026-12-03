@@ -7,6 +7,7 @@ import type {
   FeedResponse,
   FetchFeedResponse,
 } from '../../shared/types';
+import { updateFullBodies } from '../db/entries';
 import { markFullTextSuggested, selectFeedById } from '../db/feeds';
 import { apiJson, apiSend } from '../test/request';
 import {
@@ -339,6 +340,75 @@ describe('PATCH /api/feeds/:id の translate（issue #42）', () => {
     const [row] = await getEntryRows(env.DB, feedId);
     expect(row.translated_body).toBeNull();
     expect(row.body_updated_at).not.toBeNull();
+  });
+});
+
+describe('PATCH /api/feeds/:id の digest（issue #51）', () => {
+  const CARD = {
+    kind: 'howto',
+    topics: ['Lambda'],
+    tldr: '試した。',
+    takeaway: '動いた。',
+    chars: 120,
+    codeBlocks: 1,
+    images: 0,
+  };
+
+  it('カードは記事に添えて配り、作るのをやめたら捨てる。勧めも止める', async () => {
+    const feedId = await seedFeed(env.DB, 'https://digest.example.com/feed');
+    const entryId = await seedEntry(env.DB, feedId);
+    const noted = await seedEntry(env.DB, feedId);
+    await env.DB.batch([
+      env.DB.prepare('UPDATE entries SET digest = ? WHERE id = ?').bind(
+        JSON.stringify(CARD),
+        entryId,
+      ),
+      // 作らないと決めた印は配らない
+      env.DB.prepare(`UPDATE entries SET digest = '' WHERE id = ?`).bind(noted),
+      env.DB.prepare('UPDATE feeds SET digest_suggested = 1 WHERE id = ?').bind(feedId),
+    ]);
+
+    const on = await apiSend('PATCH', `/api/feeds/${feedId}`, { digest: true });
+    expect(((await on.json()) as FeedResponse).feed).toMatchObject({
+      digest: true,
+      digestSuggested: false,
+    });
+    const before = await apiJson<BootstrapResponse>('/api/bootstrap');
+    expect(before.entries.find((e) => e.id === entryId)?.digest).toEqual(CARD);
+    expect(before.entries.find((e) => e.id === noted)?.digest).toBeUndefined();
+
+    await apiSend('PATCH', `/api/feeds/${feedId}`, { digest: false });
+    const after = await apiJson<BootstrapResponse>('/api/bootstrap');
+    expect(after.entries.find((e) => e.id === entryId)?.digest).toBeUndefined();
+    const rows = await getEntryRows(env.DB, feedId);
+    expect(rows.map((row) => row.digest)).toEqual([null, null]);
+    // カードの付いていた記事だけ、他の端末にも届け直す
+    expect(rows.map((row) => row.body_updated_at !== null)).toEqual([true, false]);
+  });
+
+  it('全文が入ったら作り直し、全文取得を切って要約に戻ったときも作り直す', async () => {
+    const feedId = await seedFeed(env.DB, 'https://digest-full.example.com/feed', {
+      digest: 1,
+      fullText: 1,
+    });
+    const entryId = await seedEntry(env.DB, feedId);
+    const card = JSON.stringify(CARD);
+    await env.DB.prepare('UPDATE entries SET digest = ? WHERE id = ?').bind(card, entryId).run();
+
+    // 採らなかった印ではカードは残る
+    await updateFullBodies(env.DB, [{ id: entryId, fullBody: '' }]);
+    expect((await getEntryRows(env.DB, feedId))[0].digest).toBe(card);
+    await updateFullBodies(env.DB, [{ id: entryId, fullBody: '<p>全文</p>' }]);
+    expect((await getEntryRows(env.DB, feedId))[0].digest).toBeNull();
+
+    await env.DB.prepare('UPDATE entries SET digest = ? WHERE id = ?').bind(card, entryId).run();
+    await apiSend('PATCH', `/api/feeds/${feedId}`, { fullText: false });
+    expect((await getEntryRows(env.DB, feedId))[0].digest).toBeNull();
+  });
+
+  it('真偽値以外は 400', async () => {
+    const id = await seedFeed(env.DB, 'https://digest-bad.example.com/feed');
+    expect((await apiSend('PATCH', `/api/feeds/${id}`, { digest: 'yes' })).status).toBe(400);
   });
 });
 

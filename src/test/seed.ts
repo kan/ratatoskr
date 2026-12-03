@@ -27,6 +27,7 @@ export interface FeedSeed {
   recipeSource: string | null;
   translate: number;
   transcribe: number;
+  digest: number;
 }
 
 export interface FeedRow {
@@ -58,6 +59,8 @@ export interface FeedRow {
   translate_suggested: number;
   transcribe: number;
   transcribe_suggested: number;
+  digest: number;
+  digest_suggested: number;
   skimmed: number;
 }
 
@@ -79,6 +82,7 @@ export interface EntryRow {
   audio_type: string | null;
   audio_duration: number | null;
   audio_chapters: string | null;
+  digest: string | null;
 }
 
 /**
@@ -119,6 +123,7 @@ export async function seedFeed(
     recipeSource: null,
     translate: 0,
     transcribe: 0,
+    digest: 0,
     ...overrides,
   };
 
@@ -127,8 +132,8 @@ export async function seedFeed(
       `INSERT INTO feeds
          (url, title, site_url, rate, folder, read_seq, etag, last_modified, content_hash,
           next_fetch_at, fetch_interval, consecutive_failures, disabled, created_at,
-          full_text, full_text_selector, recipe, recipe_source, translate, transcribe)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          full_text, full_text_selector, recipe, recipe_source, translate, transcribe, digest)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        RETURNING id`,
     )
     .bind(
@@ -152,6 +157,7 @@ export async function seedFeed(
       seed.recipeSource,
       seed.translate,
       seed.transcribe,
+      seed.digest,
     )
     .first<{ id: number }>();
 

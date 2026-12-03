@@ -1,6 +1,7 @@
 import type { AudioSource, Entry, EntryAudio } from '../../shared/types';
 import { isTranscriptState } from '../../shared/types';
 import { parseChapters, parseSummary } from './audio';
+import { parseDigest } from './digest';
 import { UNREAD_JOIN, UNREAD_PREDICATE } from './unread';
 
 /**
@@ -24,6 +25,7 @@ interface EntryRow {
   audio_chapters: string | null;
   transcript_state: string | null;
   transcript_summary: string | null;
+  digest: string | null;
 }
 
 function toEntry(row: EntryRow): Entry {
@@ -43,6 +45,9 @@ function toEntry(row: EntryRow): Entry {
   }
   // 音声も音声付きの記事にだけ付ける（issue #46）
   if (row.audio_url !== null) entry.audio = toAudio(row, row.audio_url);
+  // 要約カードも作り終えた記事にだけ付ける（issue #51）
+  const digest = parseDigest(row.digest);
+  if (digest !== null) entry.digest = digest;
   return entry;
 }
 
@@ -69,7 +74,8 @@ const ENTRY_COLUMNS = `e.id, e.feed_id, e.url, e.title, e.author,
          NULLIF(e.translated_title, '') AS translated_title,
          NULLIF(e.translated_body, '') AS translated_body,
          e.audio_url, e.audio_type, e.audio_duration, e.audio_chapters,
-         e.transcript_state, e.transcript_summary`;
+         e.transcript_state, e.transcript_summary,
+         NULLIF(e.digest, '') AS digest`;
 
 /**
  * 保持期間を過ぎた記事を消す（docs/DESIGN.md §3「保持期間」）。
@@ -337,7 +343,9 @@ export async function updateFullBodies(
             body_updated_at = CASE WHEN ?1 = '' THEN body_updated_at ELSE ?2 END,
             -- 訳文は要約から作ったものなので、全文が入ったら訳し直す（issue #42）
             translated_title = CASE WHEN ?1 = '' THEN translated_title ELSE NULL END,
-            translated_body = CASE WHEN ?1 = '' THEN translated_body ELSE NULL END
+            translated_body = CASE WHEN ?1 = '' THEN translated_body ELSE NULL END,
+            -- 要約カードも要約から作ったものなので作り直す（issue #51）
+            digest = CASE WHEN ?1 = '' THEN digest ELSE NULL END
       WHERE id = ?3`,
   );
   for (let i = 0; i < bodies.length; i += BATCH_SIZE) {
@@ -421,6 +429,7 @@ export const CLEAR_FULL_BODIES = `UPDATE entries
     SET body_updated_at = CASE WHEN full_body <> '' THEN ? ELSE body_updated_at END,
         translated_title = CASE WHEN full_body <> '' THEN NULL ELSE translated_title END,
         translated_body = CASE WHEN full_body <> '' THEN NULL ELSE translated_body END,
+        digest = CASE WHEN full_body <> '' THEN NULL ELSE digest END,
         full_body = NULL
   WHERE feed_id = ?`;
 
@@ -498,6 +507,84 @@ export async function updateTranslations(
   for (let i = 0; i < rows.length; i += BATCH_SIZE) {
     await db.batch(
       rows.slice(i, i + BATCH_SIZE).map((row) => statement.bind(row.title, row.body, now, row.id)),
+    );
+  }
+}
+
+/**
+ * そのフィードの要約カードを全て捨てる文（issue #51）。作るのをやめたときに、設定の
+ * 更新と同じ batch に混ぜて使う。カードの付いていた記事は body_updated_at を刻んで、
+ * 他の端末からもカードを消す。バインドは (時刻, feed_id)
+ */
+export const CLEAR_DIGESTS = `UPDATE entries
+    SET body_updated_at = CASE WHEN digest <> '' THEN ? ELSE body_updated_at END,
+        digest = NULL
+  WHERE feed_id = ?`;
+
+export interface DigestTarget {
+  id: number;
+  title: string;
+  /** 読み出しと同じ本文（全文があれば全文）。訳文ではなく原文 */
+  body: string;
+}
+
+/**
+ * まだ要約カードの無い未読記事を、新しい順に返す（issue #51）。翻訳と同じく、上限で
+ * 打ち切られるときは新しい記事を先に作り、全文を待っている記事は飛ばす（全文が入った
+ * 時点で作り直しになり、無料枠を 2 回使う）
+ */
+export async function selectUndigested(
+  db: D1Database,
+  feedId: number,
+  limit: number,
+): Promise<DigestTarget[]> {
+  if (limit <= 0) return [];
+  const { results } = await db
+    .prepare(
+      `SELECT e.id, e.title, COALESCE(NULLIF(e.full_body, ''), e.body) AS body
+         FROM entries e
+         JOIN feeds f ON f.id = e.feed_id
+         ${UNREAD_JOIN}
+        WHERE e.feed_id = ? AND e.digest IS NULL
+          AND (f.full_text = 0 OR e.full_body IS NOT NULL OR e.url IS NULL)
+          AND ${UNREAD_PREDICATE}
+        ORDER BY e.id DESC
+        LIMIT ?`,
+    )
+    .bind(feedId, limit)
+    .all<DigestTarget>();
+  return results;
+}
+
+/**
+ * 要約カードを書き込む。digest に '' を渡すと「作らないと決めた」印になる。
+ * カードを入れた記事には body_updated_at を刻み、差分同期で届け直させる。
+ *
+ * **書く時点でフィードの digest を確かめ直す。** 作っている間（AI の応答待ち）に
+ * 切られると、CLEAR_DIGESTS で消した後にここでカードが書き戻り、切ったのにカードが
+ * 出続ける（翻訳の updateTranslations と同じ）
+ *
+ * 作っている間に全文が入った（updateFullBodies が NULL に戻した）ときは、要約から作った
+ * カードが書き戻って残る。**これは受け入れている。** 全文の入る記事は全文を待ってから
+ * 選ぶ（selectUndigested）ので、起きるのは作っている最中に全文取得を入れたときだけで、
+ * 防ぐには選んだ時点の本文と突き合わせる仕組みが要る（訳文も同じ扱い）
+ */
+export async function updateDigests(
+  db: D1Database,
+  rows: { id: number; digest: string }[],
+): Promise<void> {
+  if (rows.length === 0) return;
+  const statement = db.prepare(
+    `UPDATE entries
+        SET digest = ?1,
+            body_updated_at = CASE WHEN ?1 = '' THEN body_updated_at ELSE ?2 END
+      WHERE id = ?3
+        AND feed_id IN (SELECT id FROM feeds WHERE digest = 1)`,
+  );
+  const now = Math.floor(Date.now() / 1000);
+  for (let i = 0; i < rows.length; i += BATCH_SIZE) {
+    await db.batch(
+      rows.slice(i, i + BATCH_SIZE).map((row) => statement.bind(row.digest, now, row.id)),
     );
   }
 }

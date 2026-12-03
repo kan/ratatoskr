@@ -36,6 +36,8 @@ function feed(id: number, overrides: Partial<Feed> = {}): Feed {
     transcribe: false,
     transcribeSuggested: false,
     podcast: false,
+    digest: false,
+    digestSuggested: false,
     skimmed: false,
     nsfw: false,
     ...overrides,

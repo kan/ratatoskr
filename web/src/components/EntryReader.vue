@@ -5,6 +5,7 @@ import { repairBrokenImage } from '@/lib/image-repair';
 import { releaseKeyFocus } from '@/lib/keymap';
 import { linksIn, sameLinks, type ArticleLink } from '@/lib/links';
 import { classifySwipe, pullsPastBottom } from '@/lib/swipe';
+import DigestCard from './DigestCard.vue';
 import PodcastPanel from './PodcastPanel.vue';
 
 /**
@@ -289,6 +290,8 @@ defineExpose({ pageDown, pageUp, scrollToBottom, links });
             :entry-id="entry.id"
             :audio="entry.audio"
           />
+          <!-- 要約カード（issue #51）。読むか流すかを本文の前で決められるように -->
+          <DigestCard v-if="entry.digest" :digest="entry.digest" />
           <!-- body は取り込み時にサーバ側でサニタイズ済み（CLAUDE.md の不変条件 4） -->
           <!-- eslint-disable-next-line vue/no-v-html -->
           <div
