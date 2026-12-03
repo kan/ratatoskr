@@ -6,9 +6,10 @@ import type {
   FeedCandidatesResponse,
   FeedResponse,
   FetchFeedResponse,
+  FeedView,
   UpdateFeedRequest,
 } from '../../shared/types';
-import { isRecipeSource, RECIPE_SOURCES } from '../../shared/types';
+import { FEED_VIEWS, isFeedView, isRecipeSource, RECIPE_SOURCES } from '../../shared/types';
 import { crawl } from '../crawler';
 import { discoverFeed } from '../crawler/discover';
 import { fetchArticlePage } from '../crawler/fetch';
@@ -224,6 +225,7 @@ export async function updateFeed(request: Request, env: Env, id: number): Promis
       ? {}
       : { transcribe: parseBoolean(input.transcribe, 'transcribe') }),
     ...(input.digest === undefined ? {} : { digest: parseBoolean(input.digest, 'digest') }),
+    ...(input.view === undefined ? {} : { view: parseView(input.view) }),
   };
 
   if (!(await updateFeedSettings(env.DB, id, settings))) {
@@ -241,6 +243,11 @@ function parseTitle(value: unknown): string {
   const title = (value as string).trim();
   if (title === '') badRequest('title は空にできない');
   return title;
+}
+
+function parseView(value: unknown): FeedView {
+  if (!isFeedView(value)) badRequest(`view は ${FEED_VIEWS.join(' / ')} のどれかで指定する`);
+  return value;
 }
 
 function parseBoolean(value: unknown, name: string): boolean {

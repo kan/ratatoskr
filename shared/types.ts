@@ -89,8 +89,13 @@ export interface Feed {
    * （Workers AI の無料枠を記事の数だけ使うため）
    */
   digest: boolean;
-  /** 直近 1 日の新着が多かった。購読管理画面で要約カードを勧めるのに使う */
+  /**
+   * 直近 1 日の新着が多かった。購読管理画面で要約カードと一覧モードを勧めるのに使う。
+   * どちらかを決めたら立たなくなる
+   */
   digestSuggested: boolean;
+  /** 開いたときの表示（issue #52）。list は未読を 1 行ずつ並べる一覧モード */
+  view: FeedView;
   /**
    * Podcast か（音声付きの記事が届いたことがある、または文字起こしを入れた）。
    * 購読管理画面で「文字起こし」の入切を出すかに使う。勧めを断った後も入れ直せるように、
@@ -141,6 +146,17 @@ export type DigestKind = (typeof DIGEST_KINDS)[number];
 
 export function isDigestKind(value: unknown): value is DigestKind {
   return (DIGEST_KINDS as readonly unknown[]).includes(value);
+}
+
+/**
+ * フィードを開いたときの表示（issue #52）。entries は 1 件ずつ本文を出す、list は未読を
+ * 1 行ずつ並べて読む前に選り分ける（一覧モード）
+ */
+export const FEED_VIEWS = ['entries', 'list'] as const;
+export type FeedView = (typeof FEED_VIEWS)[number];
+
+export function isFeedView(value: unknown): value is FeedView {
+  return (FEED_VIEWS as readonly unknown[]).includes(value);
 }
 
 /**
@@ -405,6 +421,8 @@ export interface UpdateFeedRequest {
   transcribe?: boolean;
   /** 記事に要約カードを添えるか（issue #51） */
   digest?: boolean;
+  /** 開いたときの表示（issue #52） */
+  view?: FeedView;
 }
 
 export interface FeedResponse {

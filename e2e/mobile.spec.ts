@@ -219,6 +219,28 @@ test('左右スワイプで記事を送る', async ({ page }) => {
   await expect(title(page)).toHaveText('夕刊の 1 本目');
 });
 
+test('一覧モードでは行のタップで本文を開閉し、左右スワイプはフィード送りにする（issue #52）', async ({
+  page,
+}) => {
+  await mockApi(page, { feeds: { 1: { view: 'list' } } });
+  await openApp(page);
+  await expect(page.getByTestId('skim-row-11')).toHaveAttribute('data-active', 'true');
+
+  // カーソルの行は開閉、別の行はそこへ移って開く
+  await page.getByTestId('skim-row-11').tap();
+  await expect(page.getByTestId('skim-body-11')).toBeVisible();
+  await page.getByTestId('skim-row-11').tap();
+  await expect(page.getByTestId('skim-body-11')).toBeHidden();
+  await page.getByTestId('skim-row-12').tap();
+  await expect(page.getByTestId('skim-row-12')).toHaveAttribute('data-active', 'true');
+  await expect(page.getByTestId('skim-body-12')).toBeVisible();
+
+  await swipe(page, -120, 0, 'skim-list');
+  await expect(title(page)).toHaveText('夕刊の 1 本目');
+  await swipe(page, 120);
+  await expect(page.getByTestId('skim-list')).toBeVisible();
+});
+
 test('縦に流れた指と短い指では記事を送らない', async ({ page }) => {
   await open(page);
 

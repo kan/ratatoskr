@@ -1,0 +1,110 @@
+import { expect, test } from '@playwright/test';
+import { mockApi, openApp } from './fixtures';
+
+/**
+ * 一覧モード（issue #52）。未読を 1 行ずつ並べ、読む前に選り分ける。
+ * カーソルは stores/feeds.ts が持ったままで、一覧はそれを描くだけ（不変条件 2）。
+ */
+
+const SEND_TIMEOUT = 15_000;
+
+const CARD = {
+  kind: 'update' as const,
+  topics: ['Lambda'],
+  tldr: 'Lambda の新しい実行環境が出た。',
+  takeaway: '移行は不要。',
+  chars: 1500,
+  codeBlocks: 0,
+  images: 1,
+};
+
+test('一覧モードのフィードは未読を行で並べ、j / k で移り、Space で行の下に本文を開く', async ({
+  page,
+}) => {
+  const recorder = await mockApi(page, { feeds: { 1: { view: 'list' } }, digests: { 11: CARD } });
+  await openApp(page);
+
+  const first = page.getByTestId('skim-row-11');
+  const second = page.getByTestId('skim-row-12');
+  await expect(first).toHaveAttribute('data-active', 'true');
+  // 要約カードがあれば種別と tldr、無ければ本文の書き出しと機械的な値
+  await expect(page.getByTestId('skim-digest-11')).toHaveText(/アップデート\s*Lambda の新しい/u);
+  await expect(first).toContainText('1,500 字 / 画像 1');
+  await expect(page.getByTestId('skim-lead-12')).toBeVisible();
+  await expect(page.getByTestId('reader')).toBeHidden();
+
+  await page.keyboard.press(' ');
+  await expect(page.getByTestId('skim-body-11')).toBeVisible();
+  await page.keyboard.press(' ');
+  await expect(page.getByTestId('skim-body-11')).toBeHidden();
+
+  // 開いたまま行を移ると閉じる
+  await page.keyboard.press(' ');
+  await page.keyboard.press('j');
+  await expect(second).toHaveAttribute('data-active', 'true');
+  await expect(page.getByTestId('skim-body-11')).toBeHidden();
+
+  // 既読はカーソルが乗った行まで進む
+  await expect
+    .poll(() => recorder.readMarks, { timeout: SEND_TIMEOUT })
+    .toContainEqual({ feedId: 1, watermark: 12 });
+
+  // p はカーソルの行の記事をピンする
+  await page.keyboard.press('p');
+  await expect(page.getByTestId('skim-pinned-12')).toBeVisible();
+
+  // 最後の行から j で次のフィードへ。夕刊は通常の表示
+  await page.keyboard.press('j');
+  await expect(page.getByTestId('entry-title')).toHaveText('夕刊の 1 本目');
+  await expect(page.getByTestId('skim-list')).toBeHidden();
+});
+
+test('一覧モードの l は、行を開いていなくてもカーソルの記事の本文のリンクを並べる', async ({
+  page,
+}) => {
+  await mockApi(page, {
+    feeds: { 1: { view: 'list' } },
+    bodies: { 11: '<p><a href="https://example.com/ref">参考</a></p>' },
+  });
+  await openApp(page);
+  await expect(page.getByTestId('skim-row-11')).toHaveAttribute('data-active', 'true');
+
+  await page.keyboard.press('l');
+  await expect(page.getByRole('link', { name: '参考' })).toBeVisible();
+});
+
+test('c はこのフィードの表示を一時的に切り替え、フィードを移ると設定に戻る', async ({ page }) => {
+  const recorder = await mockApi(page);
+  await openApp(page);
+  await expect(page.getByTestId('entry-title')).toHaveText('朝刊の 1 本目');
+
+  await page.keyboard.press('c');
+  await expect(page.getByTestId('skim-row-11')).toHaveAttribute('data-active', 'true');
+  await page.keyboard.press('c');
+  await expect(page.getByTestId('entry-title')).toHaveText('朝刊の 1 本目');
+
+  await page.keyboard.press('c');
+  await page.keyboard.press('s');
+  await expect(page.getByTestId('entry-title')).toHaveText('夕刊の 1 本目');
+  await page.keyboard.press('a');
+  await expect(page.getByTestId('skim-list')).toBeHidden();
+  // 一時的な切り替えは保存しない
+  expect(recorder.updates).toEqual([]);
+});
+
+test('購読管理画面の「一覧」で保存し、新着の多いフィードには要約カードとまとめて勧める', async ({
+  page,
+}) => {
+  const recorder = await mockApi(page, { feeds: { 1: { digestSuggested: true } } });
+  await openApp(page);
+  await page.keyboard.press('m');
+
+  await expect(page.getByTestId('manage-digest-hint-1')).toContainText('「一覧」');
+  await page.getByTestId('manage-view-1').click();
+  await expect.poll(() => recorder.updates).toContainEqual({ id: 1, params: { view: 'list' } });
+  await expect(page.getByTestId('manage-view-1')).toHaveAttribute('aria-pressed', 'true');
+
+  // 読んでいる最中のフィードは、閉じたらその場で一覧になる
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('skim-row-11')).toBeVisible();
+});

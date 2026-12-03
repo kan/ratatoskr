@@ -412,6 +412,31 @@ describe('PATCH /api/feeds/:id の digest（issue #51）', () => {
   });
 });
 
+describe('PATCH /api/feeds/:id の view（issue #52）', () => {
+  it('既定は entries。一覧モードを選ぶと、要約カードと共にしている勧めも止める', async () => {
+    const feedId = await seedFeed(env.DB, 'https://view.example.com/feed');
+    await env.DB.prepare('UPDATE feeds SET digest_suggested = 1 WHERE id = ?').bind(feedId).run();
+    const before = await apiJson<BootstrapResponse>('/api/bootstrap');
+    expect(before.feeds.find((feed) => feed.id === feedId)).toMatchObject({
+      view: 'entries',
+      digestSuggested: true,
+    });
+
+    const res = await apiSend('PATCH', `/api/feeds/${feedId}`, { view: 'list' });
+    expect(((await res.json()) as FeedResponse).feed).toMatchObject({
+      view: 'list',
+      digest: false,
+      digestSuggested: false,
+    });
+    expect((await getFeedRow(env.DB, feedId)).digest_suggested).toBe(2);
+  });
+
+  it('entries / list 以外は 400', async () => {
+    const id = await seedFeed(env.DB, 'https://view-bad.example.com/feed');
+    expect((await apiSend('PATCH', `/api/feeds/${id}`, { view: 'grid' })).status).toBe(400);
+  });
+});
+
 describe('PATCH /api/feeds/:id の transcribe（issue #46）', () => {
   it('入れ切りで勧めを止め、切っても済んだ要約は残す', async () => {
     const feedId = await seedFeed(env.DB, 'https://podcast.example.com/feed');

@@ -3,8 +3,8 @@ import { onMounted, ref, watch } from 'vue';
 import type { Entry } from '@shared/types';
 import { repairBrokenImage } from '@/lib/image-repair';
 import { releaseKeyFocus } from '@/lib/keymap';
-import { linksIn, sameLinks, type ArticleLink } from '@/lib/links';
-import { classifySwipe, pullsPastBottom } from '@/lib/swipe';
+import { linkFromClick, linksIn, sameLinks, type ArticleLink } from '@/lib/links';
+import { classifySwipe, inHorizontalScroller, pullsPastBottom } from '@/lib/swipe';
 import DigestCard from './DigestCard.vue';
 import PodcastPanel from './PodcastPanel.vue';
 
@@ -39,11 +39,8 @@ const emit = defineEmits<{ next: []; prev: []; links: []; link: [url: string] }>
  * 開く動作そのものはブラウザの既定（新しいタブ）に任せて止めない。中ボタンも数える
  */
 function onBodyClick(event: MouseEvent): void {
-  // auxclick は右クリック（button 2）でも来る。コンテキストメニューを出しただけで
-  // 「開いた」と数えると、読み方のデータ（issue #43）がずれる。数えるのは左と中だけ
-  if (event.button !== 0 && event.button !== 1) return;
-  const target = event.target instanceof Element ? event.target.closest('a[href]') : null;
-  if (target instanceof HTMLAnchorElement) emit('link', target.href);
+  const url = linkFromClick(event);
+  if (url !== null) emit('link', url);
 }
 
 const body = ref<HTMLElement | null>(null);
@@ -150,24 +147,10 @@ function resetPull(): void {
   pulling.value = false;
 }
 
-/**
- * 横スクロールする入れ物（pre / table）の中から始まった指は記事送りにしない。
- * 表やコード片を横に送るつもりの指で記事が飛ぶと、読み返す手立てが無くなる
- * （docs/UX.md「そのブロックだけ横スクロール可能にする」）。
- */
-function inHorizontalScroller(target: EventTarget | null): boolean {
-  let el = target instanceof Element ? target : null;
-  while (el !== null && el !== scroller.value) {
-    if (el.scrollWidth > el.clientWidth + 1) return true;
-    el = el.parentElement;
-  }
-  return false;
-}
-
 function onTouchStart(event: TouchEvent): void {
   resetPull();
   // 2 本目の指が触れた時点で捨てる（拡大の操作を記事送りにしない）
-  if (event.touches.length !== 1 || inHorizontalScroller(event.target)) {
+  if (event.touches.length !== 1 || inHorizontalScroller(event.target, scroller.value)) {
     touchStart = null;
     return;
   }

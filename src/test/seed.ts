@@ -61,6 +61,7 @@ export interface FeedRow {
   transcribe_suggested: number;
   digest: number;
   digest_suggested: number;
+  view: string;
   skimmed: number;
 }
 

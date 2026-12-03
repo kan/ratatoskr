@@ -7,6 +7,7 @@ import { confirmUnsubscribe, folderLabel, isStalled } from '@/lib/subscriptions'
 import HelpOverlay from '@/components/HelpOverlay.vue';
 import LinkList from '@/components/LinkList.vue';
 import PinList from '@/components/PinList.vue';
+import SkimList from '@/components/SkimList.vue';
 import SubscriptionManager from '@/components/SubscriptionManager.vue';
 import { bookmarkTemplate, bookmarkUrl } from '@/lib/bookmark';
 import { pendingSubscription } from '@/lib/bookmarklet';
@@ -18,7 +19,8 @@ import {
   type KeyBinding,
   type Overlay,
 } from '@/lib/keymap';
-import { linkRowsOf, type LinkRow } from '@/lib/links';
+import { linkRowsOf, linksIn, type LinkRow } from '@/lib/links';
+import { shownText } from '@/lib/translation';
 import { hasSeenHelp, markHelpSeen } from '@/lib/prefs';
 import { toggleTheme, useTheme } from '@/lib/theme';
 import { useCompact } from '@/lib/viewport';
@@ -53,13 +55,59 @@ watch(
   () => feeds.currentEntry?.id,
   () => (showOriginal.value = false),
 );
-const showingTranslation = computed(
-  () => feeds.currentEntry?.translation !== undefined && !showOriginal.value,
+const shownCurrent = computed(() =>
+  feeds.currentEntry === null ? null : shownText(feeds.currentEntry, showOriginal.value),
 );
+const showingTranslation = computed(() => shownCurrent.value?.translated === true);
+/**
+ * 一覧モード（issue #52）。**表示を差し替えるだけで、カーソルは stores/feeds.ts が持ったまま**
+ * （不変条件 2）。一覧の行はカーソルの記事を描いているだけなので、既読の進み方も
+ * 1 件ずつ読むときと同じ（カーソルが乗った行まで進む）。
+ *
+ * c で一時的に切り替えた分（viewFlipped）は覚えない。**フィードを移ったら設定に戻す。**
+ * 本文を開いている記事は id で持つ（expandedId）。カーソルが行を移れば id が合わなく
+ * なるので、閉じる操作は要らない
+ */
+const viewFlipped = ref(false);
+const expandedId = ref<number | null>(null);
+const expanded = computed(
+  () => expandedId.value !== null && expandedId.value === feeds.currentEntry?.id,
+);
+
+function toggleExpanded(): void {
+  expandedId.value = expanded.value ? null : (feeds.currentEntry?.id ?? null);
+}
+
+// 行を移って戻ったときに開き直さないよう、移った時点で忘れる。行を押して移った
+// ときは（selectSkimRow）、移った先の id が入っているので消さない
+watch(
+  () => feeds.currentEntry?.id,
+  (id) => {
+    if (expandedId.value !== id) expandedId.value = null;
+  },
+);
+// 設定そのものを変えたとき（購読管理画面の「一覧」）も戻す。残すと、一覧を入れた直後に
+// 通常の表示が出るような、選んだのと逆の画面になる
+watch(
+  () => [feeds.currentFeed?.id, feeds.currentFeed?.view],
+  () => (viewFlipped.value = false),
+);
+const listMode = computed(() => {
+  const feed = feeds.currentFeed;
+  return feed !== null && !feeds.finished && (feed.view === 'list') !== viewFlipped.value;
+});
+
+/** 一覧の行を押した。カーソルの無い行ならそこへ移って本文を開く（スマホの行のタップ） */
+function selectSkimRow(entryId: number): void {
+  feeds.selectEntry(entryId);
+  expandedId.value = entryId;
+}
+
 const readerEntry = computed(() => {
   const entry = feeds.currentEntry;
-  if (entry?.translation === undefined || !showingTranslation.value) return entry;
-  return { ...entry, title: entry.translation.title, body: entry.translation.body };
+  const shown = shownCurrent.value;
+  if (entry === null || shown === null || !shown.translated) return entry;
+  return { ...entry, title: shown.title, body: shown.body };
 });
 
 /**
@@ -202,11 +250,19 @@ const currentPinned = computed(() => {
 
 /**
  * 画面に出している記事のリンク一覧の行（issue #32）。先頭が「この記事」。
- * 本文のリンクは、描画済みの本文から EntryReader が拾ったもの（lib/links.ts の linksIn）
+ * 本文のリンクは、描画済みの本文から EntryReader が拾ったもの（lib/links.ts の linksIn）。
+ *
+ * **一覧モード（issue #52）では本文を描いていないことがある**（行を開くまで）ので、本文を
+ * その場で読み解く。DOMParser の文書は画面に繋がらず、画像も取りに行かない。
+ * リンク一覧を開いたときにだけ計算される（LinkList が使うまで評価されない）
  */
-const linkRows = computed(() =>
-  shownEntry.value === null ? [] : linkRowsOf(shownEntry.value, reader.value?.links ?? []),
-);
+const linkRows = computed(() => {
+  const entry = shownEntry.value;
+  if (entry === null) return [];
+  if (!listMode.value) return linkRowsOf(entry, reader.value?.links ?? []);
+  const body = shownText(entry, showOriginal.value).body;
+  return linkRowsOf(entry, linksIn(new DOMParser().parseFromString(body, 'text/html'), entry.url));
+});
 
 /**
  * 取得が止まったフィードがあるか（M9）。
@@ -314,11 +370,17 @@ function handle(binding: KeyBinding): boolean {
       togglePin();
       break;
     case 'pageDown':
+      // 一覧モードでは、選んだ記事の本文をその行の下に開く / 閉じる（issue #52）
+      if (listMode.value) toggleExpanded();
       // 下端に着いていたら記事送りに変わる。境界の判断は読み手が持つ（docs/UX.md）
-      if (!reader.value?.pageDown()) feeds.nextEntry();
+      else if (!reader.value?.pageDown()) feeds.nextEntry();
       break;
     case 'pageUp':
-      if (!reader.value?.pageUp()) pageUpToPrevEntry();
+      if (listMode.value) toggleExpanded();
+      else if (!reader.value?.pageUp()) pageUpToPrevEntry();
+      break;
+    case 'toggleView':
+      if (feeds.currentFeed !== null && !feeds.finished) viewFlipped.value = !viewFlipped.value;
       break;
     case 'openOriginal':
       openOriginal();
@@ -872,6 +934,23 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
       >
         <p class="text-sm text-neutral-500">{{ emptyLabel }}</p>
       </div>
+      <!--
+        一覧モード（issue #52）。左右のスワイプは記事送りではなくフィード送り（s / a）にする
+      -->
+      <SkimList
+        v-else-if="listMode"
+        class="min-h-0 flex-1"
+        :entries="feeds.currentEntries"
+        :cursor="feeds.entryIndex"
+        :expanded="expanded"
+        :show-original="showOriginal"
+        :is-pinned="pins.isMarked"
+        @select="selectSkimRow"
+        @toggle="toggleExpanded()"
+        @next-feed="feeds.nextFeed()"
+        @prev-feed="feeds.prevFeed()"
+        @link="reading.logLink($event)"
+      />
       <EntryReader
         v-else
         ref="reader"

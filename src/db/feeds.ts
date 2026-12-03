@@ -2,10 +2,11 @@ import type {
   Feed,
   FeedErrorKind,
   FeedReadState,
+  FeedView,
   ReadMark,
   RecipeSource,
 } from '../../shared/types';
-import { isRecipeSource, MAIL_FEED_PREFIX } from '../../shared/types';
+import { isFeedView, isRecipeSource, MAIL_FEED_PREFIX } from '../../shared/types';
 import { CLEAR_DIGESTS, CLEAR_FULL_BODIES, CLEAR_TRANSLATIONS } from './entries';
 import { RESET_TRANSCRIPT_FAILURES, RETRY_FAILED_TRANSCRIPTS } from './transcripts';
 import { COPY_NSFW_TO_PINS } from './pins';
@@ -40,6 +41,7 @@ interface FeedRow {
   transcribe_suggested: number;
   digest: number;
   digest_suggested: number;
+  view: string;
   skimmed: number;
   nsfw: number;
 }
@@ -72,6 +74,7 @@ function toFeed(row: FeedRow): Feed {
     podcast: isPodcast(row.transcribe_suggested),
     digest: row.digest === 1,
     digestSuggested: row.digest_suggested === 1,
+    view: isFeedView(row.view) ? row.view : 'entries',
     skimmed: row.skimmed === 1,
     nsfw: row.nsfw === 1,
   };
@@ -81,7 +84,7 @@ const FEED_COLUMNS = `f.id, f.url, f.site_url, f.title, f.icon_url, f.rate, f.fo
               f.last_fetched_at, f.last_error, f.last_error_kind, f.consecutive_failures,
               f.disabled, f.full_text, f.full_text_suggested, f.full_text_blocked,
               f.recipe_source, f.translate, f.translate_suggested, f.transcribe,
-              f.transcribe_suggested, f.digest, f.digest_suggested, f.skimmed, f.nsfw`;
+              f.transcribe_suggested, f.digest, f.digest_suggested, f.view, f.skimmed, f.nsfw`;
 
 /**
  * 全フィードを未読数付きで返す。
@@ -279,6 +282,8 @@ export interface FeedSettings {
   transcribe?: boolean;
   /** 記事に要約カードを添えるか（issue #51） */
   digest?: boolean;
+  /** 開いたときの表示（issue #52） */
+  view?: FeedView;
 }
 
 /**
@@ -342,6 +347,12 @@ export async function updateFeedSettings(
   if (settings.digest !== undefined) {
     assignments.push('digest = ?', 'digest_suggested = 2');
     params.push(settings.digest ? 1 : 0);
+  }
+  // 一覧モードは要約カードと勧めを共にする（issue #52）。どちらかを決めたら勧めをやめる。
+  // 要約カードと同じく、入れたのであれ戻したのであれユーザが決めたので 2 を入れる
+  if (settings.view !== undefined) {
+    assignments.push('view = ?', 'digest_suggested = 2');
+    params.push(settings.view);
   }
   // 無効化を解除したら次の cron で拾えるようにする。
   // 連続失敗で自動的に無効化されたフィードを、手で戻せるようにするため

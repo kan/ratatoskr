@@ -12,16 +12,19 @@
  *   本文にするフィードで、見出しが常に空になる形で踏んだ。src/crawler/title.ts）
  */
 
+import { CODE_TAG_NAMES } from '../../shared/html';
+
 // 記事ページ 1 枚まるごとを渡されることがある（crawler/extract.ts）。body に入るのは
 // 断片なので doctype は要らない。HTMLRewriter の Doctype には remove() が無く
 // ハンドラからは落とせないので、渡す前に削っておく
 const LEADING_DOCTYPE = /^\uFEFF?\s*<!doctype[^>]*>/i;
 
 /**
- * コードと、文章でない要素。LLM に渡すテキストを拾うときに中を飛ばす（翻訳は訳さずに残し、
- * 要約カードは材料にしない）。どちらも同じ「LLM に見せない」の意味なので、1 つの一覧で持つ
+ * コードと、文章でない要素の HTMLRewriter のセレクタ。LLM に渡すテキストを拾うときに中を
+ * 飛ばす（翻訳は訳さずに残し、要約カードは材料にしない）。一覧は shared/html.ts が持つ
+ * （一覧モードの行の文字数と揃えるため）
  */
-export const CODE_TAGS = 'pre, code, kbd, samp, var, script, style';
+export const CODE_TAGS = CODE_TAG_NAMES.join(', ');
 
 export function htmlResponse(html: string): Response {
   return new Response(html.replace(LEADING_DOCTYPE, ''), {

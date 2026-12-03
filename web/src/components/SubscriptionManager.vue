@@ -331,6 +331,18 @@ async function toggleTranslate(feed: Feed): Promise<void> {
 }
 
 /**
+ * 一覧モードの入切（issue #52）。表示だけの設定なので、記事を取り直したりはしない。
+ * 読んでいる最中のフィードなら、その場で表示が切り替わる
+ */
+async function toggleView(feed: Feed): Promise<void> {
+  const view = feed.view === 'list' ? 'entries' : 'list';
+  await run(async () => {
+    await session.editFeed(feed.id, { view });
+    message.value = view === 'list' ? '開いたら未読を一覧で並べる' : '開いたら 1 件ずつ本文を出す';
+  });
+}
+
+/**
  * 要約カードの入切（issue #51）。翻訳と同じく、入れた直後に手動更新の経路で作らせる。
  * 切ったときはサーバがカードを捨てているので、手元も取り直して消す
  */
@@ -668,13 +680,17 @@ async function onOpmlSelected(event: Event): Promise<void> {
                 >
                   日本語以外の記事が並んでいる。「翻訳」で日本語に訳して読める
                 </p>
+                <!--
+                  要約カードと一覧モード（issue #52）は同じ条件でまとめて勧める。どちらかを
+                  決めたらサーバが勧めをやめる（digestSuggested が立たなくなる）
+                -->
                 <p
                   v-if="feed.digestSuggested && !feed.digest"
                   class="text-amber-700 dark:text-amber-500"
                   :data-testid="`manage-digest-hint-${feed.id}`"
                 >
                   新着が多い（直近 1 日で {{ DIGEST_SUGGEST_THRESHOLD }}
-                  件以上）。「要約」で記事に要約カードを添えられる
+                  件以上）。「要約」で記事に要約カードを添え、「一覧」で読む前に選り分けられる
                 </p>
                 <!--
                   要約しか配信していないフィードは、description の 1〜3 文を要約し直すことになる。
@@ -785,6 +801,16 @@ async function onOpmlSelected(event: Event): Promise<void> {
                   @click="toggleDigest(feed)"
                 >
                   要約
+                </button>
+                <button
+                  :class="toggleClass(feed.view === 'list')"
+                  :disabled="busy"
+                  :aria-pressed="feed.view === 'list'"
+                  :title="`開いたら未読を 1 行ずつ並べる（${feed.view === 'list' ? '入' : '切'}）。c で一時的に切り替えられる`"
+                  :data-testid="`manage-view-${feed.id}`"
+                  @click="toggleView(feed)"
+                >
+                  一覧
                 </button>
                 <button
                   v-if="feed.podcast"

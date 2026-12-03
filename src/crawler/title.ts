@@ -3,6 +3,7 @@
  * （`docs/DESIGN.md` の「タイトルを配らないフィード」）。
  */
 
+import { decodeEntities } from '../../shared/html';
 import { htmlResponse } from './rewriter';
 
 /**
@@ -84,42 +85,21 @@ export function normalizeText(raw: string): string {
   return decodeEntities(raw).replace(/\s+/gu, ' ').trim();
 }
 
-/**
- * 実体参照を文字に戻す。
+/*
+ * 実体参照を文字に戻す処理（decodeEntities）は shared/html.ts にある。一覧モードの行の
+ * 書き出し（web/src/lib/skim.ts、issue #52）と共にするため。
  *
  * **本文は HTML だが、見出しはテキストとして描かれる。** `v-html` で描かれる本文と
  * 違って、戻さないと `A &amp; B` が画面にそのまま出る。HTMLRewriter のテキストは
  * 生のソースなので、実体参照は解かれないまま来る（実測）。
  *
- * 表が短いのは意図的。フィードの本文は取り込み時に fast-xml-parser が 1 度
+ * 見出しでは表が短くても困らない。フィードの本文は取り込み時に fast-xml-parser が 1 度
  * 解いている（src/crawler/xml.ts）ので、ここまで残るのは **二重にエスケープ
- * されていたもの**——つまりサニタイザや配信側が書き出す定番の数個だけ。
- * HTML5 の表は 2000 件を超えるが、それを持ち込む理由が無い。知らない名前は
- * そのまま残す（消すより、字面が出た方が読み手には分かる）。
+ * されていたもの**だけ。
  *
  * リンク先のページのタイトル（src/crawler/page-title.ts）もこれで戻す。あちらは
  * 生のページなので `&raquo;` のような名前も来うるが、字面が残るだけで読めはする。
  *
  * **画面側にも同じ物がある**（`web/src/lib/prefetch.ts` の decodeCharRefs）。
- * あちらは属性値の URL 用で、名前付きの表がさらに短い。片方だけ直さないこと
+ * あちらは属性値の URL 用で、URL を壊さないことが目的なので、名前付きの表を広げる理由が無い
  */
-const NAMED_ENTITIES: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  nbsp: '\u00a0',
-};
-
-function decodeEntities(text: string): string {
-  return text.replace(/&(#\d+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);/gu, (whole, ref: string) => {
-    if (!ref.startsWith('#')) return NAMED_ENTITIES[ref.toLowerCase()] ?? whole;
-
-    const code =
-      ref[1] === 'x' || ref[1] === 'X' ? Number.parseInt(ref.slice(2), 16) : Number(ref.slice(1));
-    // 単独のサロゲートを作らない。作ると、割れたペアと同じく U+FFFD になる
-    if (code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return whole;
-    return String.fromCodePoint(code);
-  });
-}

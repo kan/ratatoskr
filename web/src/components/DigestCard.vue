@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { DigestKind, EntryDigest } from '@shared/types';
+import type { EntryDigest } from '@shared/types';
+import { KIND_LABELS, sizeLabel } from '@/lib/digest';
 
 /**
  * 要約カード（issue #51）。記事の本文の上に出し、読むか流すかを本文を開く前に決められるようにする。
@@ -8,14 +9,6 @@ import type { DigestKind, EntryDigest } from '@shared/types';
  * 残し、カードが見出しを置き換えることはしない（docs/DESIGN.md「見出しは要約や言い換えにしない」）。
  */
 defineProps<{ digest: EntryDigest }>();
-
-const KIND_LABELS: Record<DigestKind, string> = {
-  howto: 'やってみた',
-  update: 'アップデート',
-  report: 'レポート',
-  explain: '解説',
-  other: 'その他',
-};
 </script>
 
 <template>
@@ -35,11 +28,6 @@ const KIND_LABELS: Record<DigestKind, string> = {
     <p class="mt-1 text-neutral-600 dark:text-neutral-400" data-testid="digest-takeaway">
       → {{ digest.takeaway }}
     </p>
-    <!-- 文字数が読み終えるまでの目安。分に直さないのは、同じ字数でも日本語と英語で読む速さが違うため -->
-    <p class="mt-1 text-xs text-neutral-500" data-testid="digest-size">
-      {{ digest.chars.toLocaleString('ja-JP') }} 字<span v-if="digest.codeBlocks > 0">
-        / コード {{ digest.codeBlocks }}</span
-      ><span v-if="digest.images > 0"> / 画像 {{ digest.images }}</span>
-    </p>
+    <p class="mt-1 text-xs text-neutral-500" data-testid="digest-size">{{ sizeLabel(digest) }}</p>
   </section>
 </template>

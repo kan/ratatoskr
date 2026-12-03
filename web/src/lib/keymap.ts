@@ -27,6 +27,7 @@ export type Action =
   | 'pageUp'
   | 'openOriginal'
   | 'toggleTranslation'
+  | 'toggleView'
   | 'bookmarkEntry'
   | 'toggleHelp'
   | 'openSubscriptions'
@@ -95,7 +96,8 @@ export const KEYMAP: readonly KeyBinding[] = [
     key: ' ',
     label: 'Space',
     action: 'pageDown',
-    description: 'スクロール、下端で次の記事、最終記事で次のフィード',
+    description:
+      'スクロール、下端で次の記事、最終記事で次のフィード（一覧モードでは選んだ記事の本文を開く / 閉じる）',
     group: 'read',
   },
   {
@@ -103,7 +105,16 @@ export const KEYMAP: readonly KeyBinding[] = [
     shift: true,
     label: 'Shift+Space',
     action: 'pageUp',
-    description: '逆方向に同じ',
+    description: '逆方向に同じ（一覧モードでは Space と同じ）',
+    group: 'read',
+  },
+  {
+    // 一覧モード（issue #52）。**保存しない。** フィードを移れば、そのフィードの設定
+    // （購読管理画面の「一覧」）に戻る。読み方を一度だけ変えたいときのためのもの
+    key: 'c',
+    label: 'c',
+    action: 'toggleView',
+    description: 'このフィードの表示を、通常と一覧で一時的に切り替える',
     group: 'read',
   },
   {

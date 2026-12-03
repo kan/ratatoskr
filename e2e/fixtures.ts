@@ -54,6 +54,7 @@ function feed(id: number, title: string, rate: number, unreadCount: number): Fee
     podcast: false,
     digest: false,
     digestSuggested: false,
+    view: 'entries',
     skimmed: false,
     nsfw: false,
   };
@@ -200,6 +201,8 @@ export interface MockOptions {
   audio?: Record<number, EntryAudio>;
   /** 記事 id → 要約カード（issue #51） */
   digests?: Record<number, EntryDigest>;
+  /** フィード id → 最初から重ねておく設定（一覧モード。issue #52） */
+  feeds?: Record<number, Partial<Feed>>;
 }
 
 /**
@@ -254,7 +257,9 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Ap
    * 重ねないと、設定を変えた直後の手動更新がサーバの初期値で上書きしてしまう
    * （実際のサーバは書き換え後の値を返す）
    */
-  const patched = new Map<number, Partial<Feed>>();
+  const patched = new Map<number, Partial<Feed>>(
+    Object.entries(options.feeds ?? {}).map(([id, patch]) => [Number(id), patch]),
+  );
   const current = (id: number): Feed => ({
     ...FEEDS.find((candidate) => candidate.id === id)!,
     ...patched.get(id),
@@ -299,7 +304,7 @@ export async function mockApi(page: Page, options: MockOptions = {}): Promise<Ap
     const body: BootstrapResponse = {
       serverTime: 1786000100,
       schemaVersion: 3,
-      feeds: FEEDS,
+      feeds: FEEDS.map((feed) => current(feed.id)),
       entries,
       pins: [],
       maxEntryId: entries[entries.length - 1].id,

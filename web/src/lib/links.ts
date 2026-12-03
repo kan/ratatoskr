@@ -99,6 +99,19 @@ export function sameLinks(a: readonly ArticleLink[], b: readonly ArticleLink[]):
   );
 }
 
+/**
+ * 本文のクリックが、リンクを開いたものならその URL（issue #43 の読み方のデータ）。
+ * 1 件ずつ読む画面（EntryReader）と一覧モード（SkimList、issue #52）の両方がこれを通る。
+ *
+ * auxclick は右クリック（button 2）でも来る。コンテキストメニューを出しただけで
+ * 「開いた」と数えると、読み方のデータがずれる。数えるのは左と中だけ
+ */
+export function linkFromClick(event: MouseEvent): string | null {
+  if (event.button !== 0 && event.button !== 1) return null;
+  const target = event.target instanceof Element ? event.target.closest('a[href]') : null;
+  return target instanceof HTMLAnchorElement ? target.href : null;
+}
+
 const TAG_OR_MENTION = /^[#＃@＠]\S+$/;
 
 function squash(text: string): string {

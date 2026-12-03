@@ -25,6 +25,22 @@ export function classifySwipe(dx: number, dy: number): SwipeDirection {
 }
 
 /**
+ * 横スクロールする入れ物（pre / table）の中から始まった指か。root（指を受ける要素）まで遡る。
+ *
+ * そこから始まった指は記事送り・フィード送りにしない。表やコード片を横に送るつもりの指で
+ * 記事が飛ぶと、読み返す手立てが無くなる（docs/UX.md「そのブロックだけ横スクロール可能にする」）。
+ * 指を受ける EntryReader と一覧モードの SkimList（issue #52）の両方がこれを通る
+ */
+export function inHorizontalScroller(target: EventTarget | null, root: Element | null): boolean {
+  let el = target instanceof Element ? target : null;
+  while (el !== null && el !== root) {
+    if (el.scrollWidth > el.clientWidth + 1) return true;
+    el = el.parentElement;
+  }
+  return false;
+}
+
+/**
  * 下端に着いた後、さらに引き上げた量。ここを超えたら記事送りとみなす。
  *
  * 左右スワイプより深くしてある。読み終わりの数行を送るだけの指と地続きの動きなので、
