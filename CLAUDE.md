@@ -60,7 +60,7 @@ pnpm install
 
 pnpm dev:roji           # roji 経由で開発サーバを起動（roji がある環境では必ずこちら）
 pnpm dev                # roji なしで開発サーバを起動
-pnpm build              # web をビルドして Worker にバンドル
+pnpm build              # 画面と Worker を Vite でビルド（web/dist/client と web/dist/worker）
 pnpm deploy             # 本番デプロイ（migrations を当ててから上げる）
 
 pnpm db:migrate         # ローカル D1 にマイグレーション適用
@@ -86,7 +86,6 @@ pnpm install       # esbuild / workerd の postinstall 許可は pnpm-workspace.
 pnpm db:migrate    # .wrangler/ は未コミット。クローン直後のローカル D1 は空
 cp .dev.vars.example .dev.vars   # Access の値を埋める（後述）
 cp .env.example .env             # デプロイ後は Workers AI の接続にも要る（後述）
-pnpm build                       # web/dist が無いと wrangler dev が起動しない（後述）
 pnpm dev:roji                    # roji が無い環境では pnpm dev（後述）
 ```
 
@@ -94,17 +93,18 @@ pnpm dev:roji                    # roji が無い環境では pnpm dev（後述�
 `wrangler.jsonc` の `vars` を上書きする。
 
 Access の検証を飛ばす `ACCESS_DEV_BYPASS` を `vars` に載せていないのは、
-デプロイに含めたくないため。**あれは `scripts/dev.mjs` が `--var` で渡している。**
-渡らないと `/api/*` が全て 401 になる。バイパスは
+デプロイに含めたくないため。**あれは `web/vite.config.ts` が vite-plugin の `config` で
+開発サーバ（`command === 'serve'`）にだけ渡している。** 渡らないと `/api/*` が全て 401 になる。
+ビルドでも渡すと、出力の `wrangler.json` の `vars` に残ってデプロイされる。バイパスは
 **localhost 宛の要求にしか効かない**ので、デプロイ先に紛れ込んでも認証が
-素通りすることはない（`src/lib/auth.ts`）。roji の URL で開いても効くのは、vite の
-`/api` の転送がホスト名を `127.0.0.1` に書き換えるから（`web/vite.config.ts` の
-`changeOrigin: true`）。**ここを false に戻すと、roji 経由の `/api` が全て 401 になる。**
+素通りすることはない（`src/lib/auth.ts`）。roji の URL で開いても効くのは、
+`web/vite.config.ts` の `apiHostToLocalhost` が `/api` の要求のホスト名を `localhost` に
+書き換えるから。**これを外すか `cloudflare()` より後ろに置くと、roji 経由の `/api` が全て 401 になる。**
 
 **アカウント固有の値は追跡させない**（このリポジトリは公開）。`wrangler.jsonc` には
 D1 の `database_id` も Access の値も書かない（`vars` には名前だけ置き、値は空）。
 全て `.prod.vars`（git 管理外）に置き、`scripts/deploy-config.mjs` が値を差し込んだ
-`wrangler.deploy.json` を組み立てて `pnpm deploy` がそれを使う。手順は README の
+`wrangler.deploy.json` を組み立てて `pnpm deploy` がそれでビルドする（後述）。手順は README の
 「デプロイ」を参照。
 
 Node は 24 系。pnpm が未導入の環境で `corepack enable pnpm` が EACCES で失敗する場合は
@@ -118,15 +118,14 @@ Node は 24 系。pnpm が未導入の環境で `corepack enable pnpm` が EACCE
   **旧名の `@cloudflare/vitest-pool-workers` を入れない**（0.23.0 で deprecated になり、
   依存を完全一致で固定したまま更新されない）。`defineWorkersConfig` は旧パッケージの古い API で、このパッケージには無い。
   `env` は `cloudflare:test` ではなく `cloudflare:workers` から import する
+- `@cloudflare/vite-plugin`（1.x）は wrangler を完全一致の版で依存に持ち、peer でも
+  `^` で求める。vite-plugin を上げたら、ルートの `wrangler` も peer の下限を満たす版へ上げる
+  （今は 1 つの wrangler に揃っている。`pnpm why wrangler` で確かめる）
 - テストから Worker の `fetch` を直接呼ぶときは `Request` ではなく `IncomingRequest`
   別名が必要（`src/api/health.test.ts` のパターンに従う）
 
 ### ローカル実行の細かい点
 
-- **クローン直後は `pnpm build` を一度回さないと `wrangler dev` が起動しない。**
-  `wrangler.jsonc` が Static Assets の置き場に `web/dist` を指しているので、
-  無いと「The directory specified by the "assets.directory" field ... does not exist」で落ちる。
-  開発中の画面は vite が配るため、ここで作った `dist` の中身は古くても構わない
 - **roji が使える環境では、開発サーバを `pnpm dev:roji` で起動する。その環境では
   `pnpm dev`、`vite`、`wrangler dev` を直接実行して起動しない。** ポートを固定すると、
   他の Workers のプロジェクトの開発サーバとぶつかる。`roji run` は空いているポートを選び、
@@ -137,12 +136,14 @@ Node は 24 系。pnpm が未導入の環境で `corepack enable pnpm` が EACCE
     確かめる。roji のドメインは環境ごとに違うので、URL を決め打ちしない
   - roji が無い、または動いていない環境では `pnpm dev`。画面は 5173 で、埋まっていれば
     vite が次のポートへ逃げる
-- 開発サーバは **vite と wrangler dev の 2 プロセス構成**（`scripts/dev.mjs`）。`/api` は
-  vite の proxy で Worker に渡る。本番は同一オリジンなので、クライアントは常に相対パスで
-  `/api` を叩けばよい。**Worker のポートとデバッガのポートは起動のたびに空いているものを選ぶ**
-  （`pnpm dev` でも同じ）。vite へは環境変数 `RATATOSKR_API_PORT` で渡す。8787 を決め打ちしない
-- 終了は `Ctrl+C`。2 つとも止まり、roji のルートも取り消される。片方が落ちたときも、
-  もう片方を止めて終了する
+- 開発サーバは **vite 1 つ**。Worker は `@cloudflare/vite-plugin` で vite の中の workerd で動き、
+  画面と `/api` を同じポートで返す（本番と同じく同一オリジン。クライアントは常に相対パスで
+  `/api` を叩けばよい）。`wrangler dev` は使わない。**デバッガのポートは起動のたびに OS に
+  空きを選ばせる**（`web/vite.config.ts` の `inspectorPort: 0`）。vite-plugin の既定は 9229 から
+  順に探すので、同じ PC の他の vite-plugin と取り合いになって起動に失敗する
+- **ローカルの D1 の保存先は repo のルートの `.wrangler/state`**（`persistState`）。vite-plugin の
+  既定は vite の root（`web/`）の下で、`pnpm db:migrate` の当たっていない空の D1 を開いてしまう
+- 終了は `Ctrl+C`。vite も workerd も止まり、roji のルートも取り消される
 - **ローカル D1 のファイル名は `database_id` から決まる。** `.wrangler/state/v3/d1/` に
   `<hash>.sqlite` として置かれ、この hash が id ごとに違う。つまり **`wrangler.jsonc` の
   `database_id` を変えたり外したりすると、その瞬間から空の別 DB を見に行く。**
@@ -160,17 +161,19 @@ Node は 24 系。pnpm が未導入の環境で `corepack enable pnpm` が EACCE
   sqlite3 で直接書く方が速い。書き込み中の競合を避けるため `pnpm dev` は止めておく
 - `pnpm db:console` は SQL を引数で渡す: `pnpm db:console "SELECT * FROM feeds"`
 - cron のローカル発火: `curl "http://localhost:<ポート>/cdn-cgi/local/scheduled"`。ポートは
-  起動時に wrangler が出す `Ready on http://localhost:<ポート>` の行で確かめる
+  vite の画面のポート（roji の下では起動時の `roji: https://... -> localhost:<ポート>` の行）
 - **Service Worker は本番ビルドにだけ登録する。** `pnpm dev` では登録されない（Vite が
   モジュールを都度配るので、間にキャッシュを挟むと何が古いのか分からなくなる）。
-  オフライン動作を手元で見るときは `pnpm build && pnpm -C web preview`
-- **Workers AI（`env.AI`）は必ずリモートに繋ぎに行く。** `wrangler dev` でもローカル実行はされず、
+  オフライン動作を手元で見るときは `pnpm build && pnpm -C web preview`。preview でも Worker が
+  動き、`/api` は手元の D1 で答える。Workers AI には繋がない（`web/vite.config.ts`）
+- **Workers AI（`env.AI`）は必ずリモートに繋ぎに行く。** 開発サーバでもローカル実行はされず、
   Cloudflare のアカウントに接続する（`wrangler login` 済みであること）。
   **接続先はデプロイ済みの workers.dev ホスト名なので、そこに Access を掛けた後は
   ローカル開発にも Access の Service Token が要る**（`.env` に置く。README「開発」）。
   無いと `pnpm dev` が「Failed to start the remote proxy session」で止まる。テストでは
   `vitest.config.ts` の `remoteBindings: false` で無効にしてあるので、テストから実際に
-  呼ぶことはできない（`src/crawler/choose.test.ts` のように差し替えて呼ぶ）
+  呼ぶことはできない（`src/crawler/choose.test.ts` のように差し替えて呼ぶ）。E2E の開発サーバは
+  `playwright.config.ts` が渡す `RATATOSKR_E2E` で、preview は常に、同じく無効にしている
 - **`wrangler.jsonc` にアカウント固有の値を書かない。** デプロイ時に
   `scripts/deploy-config.mjs` が `.prod.vars` から D1 の `database_id` と `vars` の中身を
   差し込んだ設定を書き出す（Access の 2 つ。名前は `wrangler.jsonc` の `vars` が正で、
@@ -181,6 +184,12 @@ Node は 24 系。pnpm が未導入の環境で `corepack enable pnpm` が EACCE
   ボタン。両対応のための決めごと（設定の id を拾う・vars は空でも必ず渡す・
   マイグレーションを `deploy` に含める・D1 はバインディング名 `DB` で指す）は
   **`scripts/deploy-config.mjs` の冒頭コメントが正本**。触るときは先にあれを読む
+- **デプロイは、ビルドが書き出した `web/dist/worker/wrangler.json` で行う。** vite-plugin は
+  ビルドの時点で設定を読んで出力に焼き込むので、`pnpm deploy` は先に `wrangler.deploy.json` を
+  作り、`vite build --mode deploy`（`web` の `build:deploy`）でそこから組む。
+  **`wrangler deploy` を `wrangler.jsonc` や `wrangler.deploy.json` で実行しない。** Vite の出力を
+  使わず、wrangler が Worker をバンドルし直す。ルートで `-c` 無しに実行しても同じで、
+  `web/.wrangler/deploy/config.json` の転送は、置き場所が `wrangler.jsonc` と違うので効かない
 - **ボタン経由の経路は実際に押して確かめていない。** 別の Cloudflare アカウントが要るため。
   wrangler の実装と公式ドキュメントから組み立てた想定なので、初めて誰かが押したときは
   ビルドログを見ること

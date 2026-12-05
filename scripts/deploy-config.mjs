@@ -5,6 +5,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
  *
  * **このリポジトリは公開なので、wrangler.jsonc にアカウント固有の値を書かない。**
  * 値は環境変数か .prod.vars（git 管理外）から取り、wrangler.deploy.json を生成する。
+ * **この設定はデプロイには直接渡さず、ビルドに渡す**（web/vite.config.ts の `--mode deploy`）。
+ * @cloudflare/vite-plugin がビルドの時点で読み、web/dist/worker/wrangler.json に焼き込むので、
+ * wrangler deploy はそちらで行う（package.json の deploy）。d1 migrations apply には直接渡す。
  * 差し込むのは 3 種類。
  *
  *   1. D1 の database_id … デプロイ時に必須で、データベース名だけでは解決されない

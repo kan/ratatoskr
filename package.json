@@ -6,11 +6,11 @@
   "type": "module",
   "packageManager": "pnpm@11.21.0",
   "scripts": {
-    "dev": "node scripts/dev.mjs",
-    "dev:roji": "roji run ratatoskr -- node scripts/dev.mjs",
+    "dev": "pnpm -C web dev",
+    "dev:roji": "roji run ratatoskr -- pnpm -C web dev",
     "build": "pnpm -C web build",
     "icons": "node scripts/build-icons.mjs",
-    "deploy": "pnpm build && pnpm db:migrate:remote && wrangler deploy -c wrangler.deploy.json",
+    "deploy": "node scripts/deploy-config.mjs && pnpm -C web build:deploy && pnpm db:migrate:remote && wrangler deploy -c web/dist/worker/wrangler.json",
     "db:migrate": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "node scripts/deploy-config.mjs && wrangler d1 migrations apply DB --remote -c wrangler.deploy.json",
     "db:console": "wrangler d1 execute DB --local --command",
@@ -33,7 +33,7 @@
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.74.0",
     "vitest": "^4.1.12",
-    "wrangler": "^4.169.0"
+    "wrangler": "^4.171.0"
   },
   "dependencies": {
     "fast-xml-parser": "^5.12.1",

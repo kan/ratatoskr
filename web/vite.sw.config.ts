@@ -21,8 +21,10 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: 'dist',
-    // 本体のビルドの後に走る。消すと dist/assets ごと消える
+    // 画面と同じ場所（Static Assets として上げる dist/client。vite.config.ts）へ出す。
+    // dist の直下に出すと Worker の出力と並ぶだけで、配られない
+    outDir: 'dist/client',
+    // 本体のビルドの後に走る。消すと dist/client/assets ごと消える
     emptyOutDir: false,
     rollupOptions: {
       input: fileURLToPath(new URL('./src/sw.ts', import.meta.url)),

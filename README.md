@@ -56,26 +56,20 @@ Cloudflare Workers (Static Assets) / D1 / Cron Triggers / Workers AI / Vue 3 + T
 
 ```bash
 pnpm install
-cp .dev.vars.example .dev.vars   # Access の値を埋める（検証を飛ばすのは pnpm dev の --var）
+cp .dev.vars.example .dev.vars   # Access の値を埋める（検証を飛ばすバイパスは開発サーバが渡す）
 cp .env.example .env             # Workers AI の接続に要る（下記。デプロイ後だけ）
 pnpm db:migrate                  # ローカル D1 にスキーマを適用
-pnpm build                       # web/dist を作る（下記。初回だけ）
 pnpm dev:roji                    # roji がある環境。無ければ pnpm dev
 ```
 
 [roji](https://github.com/kan/roji) がある環境では `pnpm dev:roji` で起動し、
 `https://ratatoskr.<roji のドメイン>` を開く（起動時に出る `roji: https://... -> localhost:<ポート>`
-の行か `roji routes` で確かめる）。画面も API も空いているポートで起動するので、他の
+の行か `roji routes` で確かめる）。roji が空いているポートを選ぶので、他の
 Workers のプロジェクトの開発サーバと同時に動かせる。
 
 roji が無い環境では `pnpm dev` を使い、http://localhost:5173 を開く（埋まっていれば vite が
-次のポートへ逃げる）。どちらでも `/api` は vite から Worker にプロキシされ（本番は同一オリジン）、
-Worker のポートは起動のたびに空いているものを選ぶ（`scripts/dev.mjs`）。
-
-初回に `pnpm build` を挟むのは、`wrangler.jsonc` が Static Assets の置き場として `web/dist` を
-指しているため。**クローン直後は `web/dist` が無く、`wrangler dev` が
-「The directory specified by the "assets.directory" field ... does not exist」で起動しない。**
-開発中の画面は vite が配るので、ここで作った `dist` は中身が古くても構わない。
+次のポートへ逃げる）。どちらでも Worker は vite の中で動き（`@cloudflare/vite-plugin`）、
+画面と `/api` を同じポートで返す。本番と同じく同一オリジンになる。
 
 ### ローカル開発にも Access の資格情報が要る
 
@@ -110,7 +104,7 @@ Service Token なら対話・非対話を問わない。
 | ----------------------- | ---------------------------------- |
 | `pnpm dev:roji`         | 開発サーバ（roji 経由）            |
 | `pnpm dev`              | 開発サーバ（roji なし）            |
-| `pnpm build`            | web をビルドして `web/dist` に出力 |
+| `pnpm build`            | 画面と Worker を `web/dist` に出力 |
 | `pnpm test`             | Vitest（workerd 上で実行）         |
 | `pnpm test:e2e`         | Playwright（キーバインドの確認）   |
 | `pnpm typecheck`        | `tsc` + `vue-tsc`                  |
@@ -184,7 +178,8 @@ EOF
 ```
 
 `pnpm deploy` は毎回ここから `wrangler.deploy.json`（git 管理外）を組み立てる。
-`wrangler.jsonc` に `database_id` と Access の 2 つを差し込んだものだ。
+`wrangler.jsonc` に `database_id` と Access の 2 つを差し込んだものだ。画面と Worker は
+この設定からビルドし、上げるときはビルドが書き出す `web/dist/worker/wrangler.json` を使う。
 
 - アカウント固有の値を設定ファイルに書かないのは、公開リポジトリに残さないため。
   `database_id` はデプロイ時に必須で、データベース名だけでは解決されない
@@ -196,7 +191,7 @@ EOF
 #### 2. 一度デプロイして URL を確定させる
 
 ```bash
-pnpm deploy   # web をビルド → 設定を生成 → migrations を当てる → Worker ごと上げる
+pnpm deploy   # 設定を生成 → 画面と Worker をビルド → migrations を当てる → 上げる
 ```
 
 マイグレーションはデプロイに含めてある。当て直すだけなら `pnpm db:migrate:remote` を単体で回せる。

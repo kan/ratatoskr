@@ -120,7 +120,7 @@ export function withPurpose<T extends Ai | undefined>(ai: T, purpose: AiPurpose)
 /**
  * `env.AI` を数える AI に差し替えた env を返す。
  *
- * **`env.AI` には読まれるまで触らない。** `wrangler dev` では触るだけでリモートへの
+ * **`env.AI` には読まれるまで触らない。** 開発サーバでは触るだけでリモートへの
  * 接続が要る（src/crawler/transcribe.ts の transcribePending）。AI を使わない要求で
  * 接続しに行かないよう、差し替えは読まれたときに行う
  */

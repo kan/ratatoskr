@@ -24,8 +24,8 @@ import type {
 /**
  * 型付き API クライアント。
  *
- * 本番は Worker と同一オリジンなので常に相対パスで叩く（開発時は Vite の proxy が
- * wrangler dev に渡す）。認証は Cloudflare Access の cookie が自動で付くので、ここでは
+ * 本番は Worker と同一オリジンなので常に相対パスで叩く（開発時も Worker が vite の中で
+ * 動くので同じ）。認証は Cloudflare Access の cookie が自動で付くので、ここでは
  * 何もしない。
  */
 

@@ -7,7 +7,7 @@
  *
  * **エントリポイント（src/index.ts）から export しない。** workerd はエントリの
  * named export を全て entrypoint（関数か ExportedHandler）として扱うので、
- * 文字列を置くと `wrangler dev` が
+ * 文字列を置くと開発サーバ（とデプロイ先）の workerd が
  * 「Incorrect type for map entry 'RETENTION_CRON'」で起動しなくなる
  */
 export const RETENTION_CRON = '23 17 * * *';

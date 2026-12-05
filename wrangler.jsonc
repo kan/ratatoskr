@@ -6,7 +6,11 @@
 
   // 静的アセットは Workers 側で配信する（Pages は使わない。docs/DESIGN.md §2）
   "assets": {
-    "directory": "./web/dist",
+    // 画面のビルドの出力（web/vite.config.ts の @cloudflare/vite-plugin が dist/client に出す）。
+    // デプロイは vite-plugin が書き出す web/dist/worker/wrangler.json で行い、そちらは
+    // この値を使わない。ここを web/dist のままにすると、この設定で wrangler deploy したときに
+    // Worker の出力ごと上げて index.html がルートに無いサイトになる
+    "directory": "./web/dist/client",
     "binding": "ASSETS",
     // SPA なので、未知のパスは index.html にフォールバックする
     "not_found_handling": "single-page-application",
@@ -19,7 +23,7 @@
 
   // database_id はここに書かない。**このリポジトリは公開なので、アカウント固有の値を
   // 追跡させない。** デプロイ時に scripts/deploy-config.mjs が .prod.vars（git 管理外）の
-  // D1_DATABASE_ID を差し込んだ設定を .wrangler/ に書き出し、そちらを使う。
+  // D1_DATABASE_ID を差し込んだ wrangler.deploy.json を書き出し、ビルドとマイグレーションに使う。
   // ローカル開発とテストは id を要らないので、この設定のままで動く
   "d1_databases": [
     {
@@ -68,5 +72,6 @@
     "ACCESS_AUD": "",
     "EMAIL_ADDRESS": ""
   }
-  // dev.port は置かない。開発サーバのポートは scripts/dev.mjs が起動のたびに空きから選ぶ
+  // dev.port は置かない。開発サーバは vite（@cloudflare/vite-plugin）で、ポートは
+  // web/vite.config.ts が決める
 }

@@ -1,9 +1,15 @@
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * E2E はキーバインドの確認が目的なので、API はテスト側でモックして
- * Vite の開発サーバだけを立てる（wrangler と D1 は Vitest 側で見ている）。
+ * E2E はキーバインドの確認が目的なので、API はテスト側でモックする（Worker と D1 の
+ * 振る舞いは Vitest 側で見ている）。
+ *
+ * 開発サーバも preview も、vite の中で Worker が動く（@cloudflare/vite-plugin）。
+ * RATATOSKR_E2E で Workers AI のリモート接続を止める。繋ぎに行くだけで Cloudflare の
+ * ログインが要り、CI では起動できない（web/vite.config.ts）。webServer は
+ * この process.env を引き継ぐ
  */
+process.env.RATATOSKR_E2E ??= '1';
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
