@@ -25,7 +25,7 @@
 | XML パース | `fast-xml-parser` |
 | HTML サニタイズ | Workers 組み込みの `HTMLRewriter` |
 | 認証 | Cloudflare Access (Zero Trust) |
-| テスト | Vitest + `@cloudflare/vitest-pool-workers`、E2E は Playwright |
+| テスト | Vitest + `@cloudflare/vitest-plugin`、E2E は Playwright |
 | パッケージマネージャ | pnpm |
 
 ## ディレクトリ構成
@@ -114,9 +114,10 @@ Node は 24 系。pnpm が未導入の環境で `corepack enable pnpm` が EACCE
 
 - **TypeScript は 5.9 に固定している。** vue-tsc 3.3.10 が TS 7 に未対応で、上げると
   `pnpm typecheck` が `ERR_PACKAGE_PATH_NOT_EXPORTED` で落ちる。vue-tsc の対応後に上げる
-- `@cloudflare/vitest-pool-workers` は 0.21 以降、`defineWorkersConfig` ではなく
-  `cloudflareTest` プラグイン方式。`env` は `cloudflare:test` ではなく
-  `cloudflare:workers` から import する
+- Worker のテストは `@cloudflare/vitest-plugin` の `cloudflareTest` プラグインで動かす。
+  **旧名の `@cloudflare/vitest-pool-workers` を入れない**（0.23.0 で deprecated になり、
+  依存を完全一致で固定したまま更新されない）。`defineWorkersConfig` は旧パッケージの古い API で、このパッケージには無い。
+  `env` は `cloudflare:test` ではなく `cloudflare:workers` から import する
 - テストから Worker の `fetch` を直接呼ぶときは `Request` ではなく `IncomingRequest`
   別名が必要（`src/api/health.test.ts` のパターンに従う）
 

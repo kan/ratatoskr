@@ -22,7 +22,7 @@ import newsListHtml from '../crawler/__fixtures__/news-list.html?raw';
 
 /**
  * 購読管理。フィードの自動検出と初回クロールが絡むので、外向きの fetch は
- * グローバルごと差し替える（このバージョンの pool-workers に fetchMock は無い）。
+ * グローバルごと差し替える（@cloudflare/vitest-plugin に fetchMock は無い）。
  */
 
 const FEED_XML = `<?xml version="1.0"?>

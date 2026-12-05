@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config';
-import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-pool-workers';
+import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
 
 // Worker のユニットテストは実際の workerd 上で走らせる。
 // バインディングは wrangler.jsonc から取り、D1 は miniflare がテスト用に
