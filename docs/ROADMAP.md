@@ -8,9 +8,9 @@
 
 ## M0: 足場
 
-**完了条件: `pnpm dev` でローカルの Worker が起動し、`/api/health` が 200 を返す**
+**完了条件: `npm run dev` でローカルの Worker が起動し、`/api/health` が 200 を返す**
 
-- [x] pnpm ワークスペース、TypeScript、ESLint、Prettier の設定
+- [x] npm の workspaces、TypeScript、ESLint、Prettier の設定
 - [x] `wrangler.jsonc`（Workers + Static Assets + D1 + Cron の宣言）
 - [x] Vue 3 + Vite + Tailwind v4 の最小構成
 - [x] Vitest + `@cloudflare/vitest-plugin`
@@ -33,7 +33,7 @@
 - [x] Cron ハンドラ（`LIMIT 20`、並列度 4）
 - [x] **パースのユニットテスト**（3 系統 + 日付の異常系のフィクスチャ）
 
-この時点では UI も API も無い。`pnpm db:console` で中身を確認する。
+この時点では UI も API も無い。`npm run db:console` で中身を確認する。
 
 ---
 
@@ -328,7 +328,7 @@ M3 の時点で「フィードが配信している本文」は全件手元に�
   参照したものを入れ直すだけで `keys()` が「最後に使った順」になり、先頭から捨てれば LRU
 - Service Worker は本番ビルドにだけ登録する。開発中は Vite がモジュールを都度配るので、
   間にキャッシュを挟むと何が古いのか分からなくなる。手元での確認は
-  `pnpm build && pnpm -C web preview`
+  `npm run build && npm run preview -w web`
 - オフラインで起動すると `/api/entries` は失敗するので、「サーバに繋がらない」の帯は
   出たままになる。控えているのは bootstrap だけなので、これは正しい状態
 - **控える仕事は `event.waitUntil` に預ける。** 応答を返した時点で Service Worker は

@@ -713,7 +713,7 @@ no-cors の応答は opaque（`body` が `null`）なので、本体を読み捨
   - `monochrome`（`icon-monochrome.svg`）… Android 13 以降のテーマ アイコン。
     ランチャーが壁紙に合わせて塗り直すので、色を持たず形だけを渡す（透明地に不透明の
     図柄）。無いと、他のアプリが単色化される中でこのアプリだけ色付きのまま浮く
-  - **正本は SVG で、PNG は `pnpm icons`（`scripts/build-icons.mjs`）から起こす。**
+  - **正本は SVG で、PNG は `npm run icons`（`scripts/build-icons.mjs`）から起こす。**
     手で描き直すと「ホーム画面のアイコンだけ古い図柄」という気付きにくい形で残る
 - `background_color`（起動時のスプラッシュ）は**暗い側に寄せる**。manifest はテーマを
   持てないので、明暗どちらかに決めるしかない。暗い部屋で白い画面が一瞬出る方が、
