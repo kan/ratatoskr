@@ -366,6 +366,11 @@ export async function updateFullBodies(
  *   最新の本文で届く
  * - 未読だけ。既読の記事は読み返しのためにしか使わず、本文が要約のままでも
  *   読み進める妨げにならない。既読まで返すと、保持期間で端末から消した記事が戻ってくる
+ *
+ * 並べ替えを `+e.id` にしているのは、主キーの順に読ませないため。`e.id` のままだと
+ * SQLite は `id <= maxId`（ほぼ全件）を主キーで走査し、body_updated_at の索引を使わない
+ * （本番で 1 回 4 千行近くを読み、100ms を超えた）。`since` 以降の記事は少ないので、
+ * 索引で引いてから並べ替える方が軽い
  */
 export async function selectUpdatedEntries(
   db: D1Database,
@@ -378,7 +383,7 @@ export async function selectUpdatedEntries(
          JOIN feeds f ON f.id = e.feed_id
          ${UNREAD_JOIN}
         WHERE e.body_updated_at >= ? AND e.id <= ? AND ${UNREAD_PREDICATE}
-        ORDER BY e.id`,
+        ORDER BY +e.id`,
     )
     .bind(query.since, query.maxId)
     .all<EntryRow>();

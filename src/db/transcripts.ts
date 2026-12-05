@@ -65,6 +65,11 @@ interface TargetRow {
  * 起こし始めないため。新しい回が届けば窓が進み、古い回は途中でも置いていく。
  * 窓はフィードごとに (feed_id, id) の索引を新しい側から `perFeed` 件だけ引く。
  *
+ * **`CROSS JOIN` で feeds を外側に固定している。** 普通の JOIN だと SQLite は
+ * `ORDER BY e.id` に合わせて entries を外側に置き、全記事を走査して 1 行ごとに
+ * 窓のサブクエリを評価する（本番で 1 回 2 万行近くを読み、D1 の読み取りの 8 割を占めた）。
+ * 外側を書き起こしの対象のフィードにすれば、読むのはその窓の数件だけで済む
+ *
  * 既読かどうかは見ない。翻訳と違い、1 本に何回かの cron を要するので、読み流した後に
  * 要約が届くことがある。それでも後から開いて要約を読めるようにする。
  */
@@ -78,7 +83,7 @@ export async function selectTranscriptionTargets(
       `SELECT e.id AS entry_id, e.title, e.audio_url, e.audio_type, e.audio_duration,
               e.audio_chapters, t.next_byte, t.total_bytes, t.elapsed, t.tail
          FROM feeds f
-         JOIN entries e ON e.id IN (
+         CROSS JOIN entries e ON e.id IN (
                 SELECT id FROM entries
                  WHERE feed_id = f.id AND audio_url IS NOT NULL
                  ORDER BY id DESC LIMIT ?1)
