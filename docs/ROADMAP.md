@@ -13,7 +13,7 @@
 - [x] pnpm ワークスペース、TypeScript、ESLint、Prettier の設定
 - [x] `wrangler.jsonc`（Workers + Static Assets + D1 + Cron の宣言）
 - [x] Vue 3 + Vite + Tailwind v4 の最小構成
-- [x] Vitest + `@cloudflare/vitest-pool-workers`
+- [x] Vitest + `@cloudflare/vitest-plugin`
 - [x] `shared/types.ts` の骨格
 - [x] `GET /api/health`
 
