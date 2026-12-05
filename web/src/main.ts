@@ -10,7 +10,7 @@ createApp(App).use(createPinia()).mount('#app');
  *
  * **組み上げた資産にだけ効かせる。** 開発中は Vite がモジュールを都度配っていて、
  * 間にキャッシュを挟むと何が古いのか分からなくなる。オフライン動作を手元で
- * 確かめるときは `pnpm build && pnpm -C web preview` を使う。
+ * 確かめるときは `npm run build && npm run preview -w web` を使う。
  *
  * 描画の後に登録する。起動の速さは最優先なので、登録の往復を初回描画の前に置かない。
  */

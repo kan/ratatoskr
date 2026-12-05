@@ -26,7 +26,7 @@
 | HTML サニタイズ | Workers 組み込みの `HTMLRewriter` |
 | 認証 | Cloudflare Access (Zero Trust) |
 | テスト | Vitest + `@cloudflare/vitest-plugin`、E2E は Playwright |
-| パッケージマネージャ | pnpm |
+| パッケージマネージャ | npm（workspaces） |
 
 ## ディレクトリ構成
 
@@ -56,24 +56,27 @@
 ## 開発コマンド
 
 ```bash
-pnpm install
+npm install
 
-pnpm dev:roji           # roji 経由で開発サーバを起動（roji がある環境では必ずこちら）
-pnpm dev                # roji なしで開発サーバを起動
-pnpm build              # 画面と Worker を Vite でビルド（web/dist/client と web/dist/worker）
-pnpm deploy             # 本番デプロイ（migrations を当ててから上げる）
+npm run dev:roji           # roji 経由で開発サーバを起動（roji がある環境では必ずこちら）
+npm run dev                # roji なしで開発サーバを起動
+npm run build              # 画面と Worker を Vite でビルド（web/dist/client と web/dist/worker）
+npm run deploy             # 本番デプロイ（migrations を当ててから上げる）
 
-pnpm db:migrate         # ローカル D1 にマイグレーション適用
-pnpm db:migrate:remote  # 本番 D1 に適用
-pnpm db:console         # ローカル D1 に SQL を投げる
+npm run db:migrate         # ローカル D1 にマイグレーション適用
+npm run db:migrate:remote  # 本番 D1 に適用
+npm run db:console         # ローカル D1 に SQL を投げる
 
-pnpm test               # Vitest (Worker + web のユニット)
-pnpm test:e2e           # Playwright
-pnpm typecheck          # vue-tsc + tsc --noEmit
-pnpm lint               # ESLint + Prettier
+npm run test               # Vitest (Worker + web のユニット)
+npm run test:e2e           # Playwright
+npm run typecheck          # vue-tsc + tsc --noEmit
+npm run lint               # ESLint + Prettier
 ```
 
-`pnpm typecheck` と `pnpm test` は**コミット前に必ず通す**こと。
+`npm run typecheck` と `npm run test` は**コミット前に必ず通す**こと。
+
+**npm では `run` を省かない。** `npm deploy` や `npm build` は scripts を呼ばず、
+未知のコマンドとして失敗する。`run` 無しで scripts に届くのは `npm test` などの一部だけ。
 
 ## 開発環境の注意点
 
@@ -82,11 +85,11 @@ M0 の実装で判明した、環境まわりの制約と手順。
 ### 初回セットアップ（クローン直後）
 
 ```bash
-pnpm install       # esbuild / workerd の postinstall 許可は pnpm-workspace.yaml にコミット済み
-pnpm db:migrate    # .wrangler/ は未コミット。クローン直後のローカル D1 は空
+npm install        # esbuild / workerd の postinstall 許可は package.json の allowScripts にコミット済み
+npm run db:migrate # .wrangler/ は未コミット。クローン直後のローカル D1 は空
 cp .dev.vars.example .dev.vars   # Access の値を埋める（後述）
 cp .env.example .env             # デプロイ後は Workers AI の接続にも要る（後述）
-pnpm dev:roji                    # roji が無い環境では pnpm dev（後述）
+npm run dev:roji                 # roji が無い環境では npm run dev（後述）
 ```
 
 `.dev.vars` は git 管理外なので、クローン直後は雛形から作る。ここに書いた値は
@@ -104,37 +107,36 @@ Access の検証を飛ばす `ACCESS_DEV_BYPASS` を `vars` に載せていな�
 **アカウント固有の値は追跡させない**（このリポジトリは公開）。`wrangler.jsonc` には
 D1 の `database_id` も Access の値も書かない（`vars` には名前だけ置き、値は空）。
 全て `.prod.vars`（git 管理外）に置き、`scripts/deploy-config.mjs` が値を差し込んだ
-`wrangler.deploy.json` を組み立てて `pnpm deploy` がそれでビルドする（後述）。手順は README の
+`wrangler.deploy.json` を組み立てて `npm run deploy` がそれでビルドする（後述）。手順は README の
 「デプロイ」を参照。
 
-Node は 24 系。pnpm が未導入の環境で `corepack enable pnpm` が EACCES で失敗する場合は
-`npm i -g pnpm` で入れてよい。
+Node は 24 系。パッケージマネージャは Node に付いてくる npm（workspaces で `web/` を含める）。
 
 ### 依存バージョンの制約
 
 - **TypeScript は 5.9 に固定している。** vue-tsc 3.3.10 が TS 7 に未対応で、上げると
-  `pnpm typecheck` が `ERR_PACKAGE_PATH_NOT_EXPORTED` で落ちる。vue-tsc の対応後に上げる
+  `npm run typecheck` が `ERR_PACKAGE_PATH_NOT_EXPORTED` で落ちる。vue-tsc の対応後に上げる
 - Worker のテストは `@cloudflare/vitest-plugin` の `cloudflareTest` プラグインで動かす。
   **旧名の `@cloudflare/vitest-pool-workers` を入れない**（0.23.0 で deprecated になり、
   依存を完全一致で固定したまま更新されない）。`defineWorkersConfig` は旧パッケージの古い API で、このパッケージには無い。
   `env` は `cloudflare:test` ではなく `cloudflare:workers` から import する
 - `@cloudflare/vite-plugin`（1.x）は wrangler を完全一致の版で依存に持ち、peer でも
   `^` で求める。vite-plugin を上げたら、ルートの `wrangler` も peer の下限を満たす版へ上げる
-  （今は 1 つの wrangler に揃っている。`pnpm why wrangler` で確かめる）
+  （今は 1 つの wrangler に揃っている。`npm ls wrangler` で確かめる）
 - テストから Worker の `fetch` を直接呼ぶときは `Request` ではなく `IncomingRequest`
   別名が必要（`src/api/health.test.ts` のパターンに従う）
 
 ### ローカル実行の細かい点
 
-- **roji が使える環境では、開発サーバを `pnpm dev:roji` で起動する。その環境では
-  `pnpm dev`、`vite`、`wrangler dev` を直接実行して起動しない。** ポートを固定すると、
+- **roji が使える環境では、開発サーバを `npm run dev:roji` で起動する。その環境では
+  `npm run dev`、`vite`、`wrangler dev` を直接実行して起動しない。** ポートを固定すると、
   他の Workers のプロジェクトの開発サーバとぶつかる。`roji run` は空いているポートを選び、
   `https://ratatoskr.<roji のドメイン>` という決まった URL を付ける
   - roji が使えるかは、`command -v roji` が成功し、`roji health` が「正常」を返すことで
     確かめる。2026-10-27 に 1.5.1 で動作を確かめた
   - 開く URL は、起動時に出る `roji: https://... -> localhost:<ポート>` の行か `roji routes` で
     確かめる。roji のドメインは環境ごとに違うので、URL を決め打ちしない
-  - roji が無い、または動いていない環境では `pnpm dev`。画面は 5173 で、埋まっていれば
+  - roji が無い、または動いていない環境では `npm run dev`。画面は 5173 で、埋まっていれば
     vite が次のポートへ逃げる
 - 開発サーバは **vite 1 つ**。Worker は `@cloudflare/vite-plugin` で vite の中の workerd で動き、
   画面と `/api` を同じポートで返す（本番と同じく同一オリジン。クライアントは常に相対パスで
@@ -142,7 +144,7 @@ Node は 24 系。pnpm が未導入の環境で `corepack enable pnpm` が EACCE
   空きを選ばせる**（`web/vite.config.ts` の `inspectorPort: 0`）。vite-plugin の既定は 9229 から
   順に探すので、同じ PC の他の vite-plugin と取り合いになって起動に失敗する
 - **ローカルの D1 の保存先は repo のルートの `.wrangler/state`**（`persistState`）。vite-plugin の
-  既定は vite の root（`web/`）の下で、`pnpm db:migrate` の当たっていない空の D1 を開いてしまう
+  既定は vite の root（`web/`）の下で、`npm run db:migrate` の当たっていない空の D1 を開いてしまう
 - 終了は `Ctrl+C`。vite も workerd も止まり、roji のルートも取り消される
 - **ローカル D1 のファイル名は `database_id` から決まる。** `.wrangler/state/v3/d1/` に
   `<hash>.sqlite` として置かれ、この hash が id ごとに違う。つまり **`wrangler.jsonc` の
@@ -152,25 +154,25 @@ Node は 24 系。pnpm が未導入の環境で `corepack enable pnpm` が EACCE
   git 管理外にした際に `database_id` ごと外したので、全ての開発機で一度これが起きた
 - **`--local` に `wrangler.deploy.json` を使わない。** あちらには本番の `database_id` が
   入っているので、また別の空 DB が開く。ローカル作業は常に既定の `wrangler.jsonc`。
-  `wrangler.deploy.json` は `--remote` 用（`pnpm db:migrate:remote` と `pnpm deploy`）
+  `wrangler.deploy.json` は `--remote` 用（`npm run db:migrate:remote` と `npm run deploy`）
 - **本番のデータを手元に持ってくる**なら
   `wrangler d1 export DB --remote -c wrangler.deploy.json --no-schema` で抜き、
   `INSERT INTO "feeds"` / `"entries"` の行だけを流し込む（`d1_migrations` と
   `sqlite_sequence` はローカルの方が正しい）。`wrangler d1 execute --file` は本文の長い
   記事で `SQLITE_TOOBIG` になるので、`.wrangler/state/v3/d1/<hash>.sqlite` へ
-  sqlite3 で直接書く方が速い。書き込み中の競合を避けるため `pnpm dev` は止めておく
-- `pnpm db:console` は SQL を引数で渡す: `pnpm db:console "SELECT * FROM feeds"`
+  sqlite3 で直接書く方が速い。書き込み中の競合を避けるため `npm run dev` は止めておく
+- `npm run db:console` は SQL を引数で渡す: `npm run db:console "SELECT * FROM feeds"`
 - cron のローカル発火: `curl "http://localhost:<ポート>/cdn-cgi/local/scheduled"`。ポートは
   vite の画面のポート（roji の下では起動時の `roji: https://... -> localhost:<ポート>` の行）
-- **Service Worker は本番ビルドにだけ登録する。** `pnpm dev` では登録されない（Vite が
+- **Service Worker は本番ビルドにだけ登録する。** `npm run dev` では登録されない（Vite が
   モジュールを都度配るので、間にキャッシュを挟むと何が古いのか分からなくなる）。
-  オフライン動作を手元で見るときは `pnpm build && pnpm -C web preview`。preview でも Worker が
+  オフライン動作を手元で見るときは `npm run build && npm run preview -w web`。preview でも Worker が
   動き、`/api` は手元の D1 で答える。Workers AI には繋がない（`web/vite.config.ts`）
 - **Workers AI（`env.AI`）は必ずリモートに繋ぎに行く。** 開発サーバでもローカル実行はされず、
   Cloudflare のアカウントに接続する（`wrangler login` 済みであること）。
   **接続先はデプロイ済みの workers.dev ホスト名なので、そこに Access を掛けた後は
   ローカル開発にも Access の Service Token が要る**（`.env` に置く。README「開発」）。
-  無いと `pnpm dev` が「Failed to start the remote proxy session」で止まる。テストでは
+  無いと `npm run dev` が「Failed to start the remote proxy session」で止まる。テストでは
   `vitest.config.ts` の `remoteBindings: false` で無効にしてあるので、テストから実際に
   呼ぶことはできない（`src/crawler/choose.test.ts` のように差し替えて呼ぶ）。E2E の開発サーバは
   `playwright.config.ts` が渡す `RATATOSKR_E2E` で、preview は常に、同じく無効にしている
@@ -185,7 +187,7 @@ Node は 24 系。pnpm が未導入の環境で `corepack enable pnpm` が EACCE
   マイグレーションを `deploy` に含める・D1 はバインディング名 `DB` で指す）は
   **`scripts/deploy-config.mjs` の冒頭コメントが正本**。触るときは先にあれを読む
 - **デプロイは、ビルドが書き出した `web/dist/worker/wrangler.json` で行う。** vite-plugin は
-  ビルドの時点で設定を読んで出力に焼き込むので、`pnpm deploy` は先に `wrangler.deploy.json` を
+  ビルドの時点で設定を読んで出力に焼き込むので、`npm run deploy` は先に `wrangler.deploy.json` を
   作り、`vite build --mode deploy`（`web` の `build:deploy`）でそこから組む。
   **`wrangler deploy` を `wrangler.jsonc` や `wrangler.deploy.json` で実行しない。** Vite の出力を
   使わず、wrangler が Worker をバンドルし直す。ルートで `-c` 無しに実行しても同じで、
@@ -281,7 +283,7 @@ Claude Code が間違えやすい点です。
 
 ### マイルストーンのコミット前に回すもの
 
-`pnpm typecheck` と `pnpm test` を通したうえで、**`/code-review` → `/simplify` の順**で実行し、
+`npm run typecheck` と `npm run test` を通したうえで、**`/code-review` → `/simplify` の順**で実行し、
 指摘に対応してからコミットの承認を得る。**どちらも Claude が Skill として起動する**
 （ユーザーにコマンドを打たせない）。
 

@@ -1,8 +1,8 @@
 version: 2
 
 updates:
-  # pnpm workspace（ルートと web/）は 1 つの設定でまとめて見る。Dependabot は
-  # ルートの package.json と pnpm-lock.yaml からワークスペースを辿るので、
+  # npm の workspaces（ルートと web/）は 1 つの設定でまとめて見る。Dependabot は
+  # ルートの package.json の workspaces と package-lock.json からワークスペースを辿るので、
   # web/ を別エントリにすると同じ更新が二重に上がる
   - package-ecosystem: npm
     directory: /

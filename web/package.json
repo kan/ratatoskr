@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && pnpm build:sw",
-    "build:deploy": "vite build --mode deploy && pnpm build:sw",
+    "build": "vite build && npm run build:sw",
+    "build:deploy": "vite build --mode deploy && npm run build:sw",
     "build:sw": "vite build --config vite.sw.config.ts",
     "preview": "vite preview",
     "typecheck": "vue-tsc --noEmit && tsc -p tsconfig.sw.json --noEmit"

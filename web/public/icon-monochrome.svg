@@ -7,7 +7,7 @@
 
   切り抜かれるのは maskable と同じなので、余白の取り方も揃える（外側 10%）。
 
-  PNG は scripts/build-icons.mjs で書き出す（pnpm icons）。
+  PNG は scripts/build-icons.mjs で書き出す（npm run icons）。
 -->
 <svg
   xmlns="http://www.w3.org/2000/svg"

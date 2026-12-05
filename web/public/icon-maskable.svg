@@ -8,7 +8,7 @@
   icon-brand.svg と同じ図柄。あちらは切り抜かれない場所（favicon / apple-touch-icon）
   向けにフルブリードで、こちらは安全域に収めた版。
 
-  PNG は scripts/build-icons.mjs で書き出す（pnpm icons）。
+  PNG は scripts/build-icons.mjs で書き出す（npm run icons）。
 -->
 <svg
   xmlns="http://www.w3.org/2000/svg"

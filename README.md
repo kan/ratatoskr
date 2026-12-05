@@ -55,25 +55,25 @@ Cloudflare Workers (Static Assets) / D1 / Cron Triggers / Workers AI / Vue 3 + T
 ## 開発
 
 ```bash
-pnpm install
+npm install
 cp .dev.vars.example .dev.vars   # Access の値を埋める（検証を飛ばすバイパスは開発サーバが渡す）
 cp .env.example .env             # Workers AI の接続に要る（下記。デプロイ後だけ）
-pnpm db:migrate                  # ローカル D1 にスキーマを適用
-pnpm dev:roji                    # roji がある環境。無ければ pnpm dev
+npm run db:migrate               # ローカル D1 にスキーマを適用
+npm run dev:roji                 # roji がある環境。無ければ npm run dev
 ```
 
-[roji](https://github.com/kan/roji) がある環境では `pnpm dev:roji` で起動し、
+[roji](https://github.com/kan/roji) がある環境では `npm run dev:roji` で起動し、
 `https://ratatoskr.<roji のドメイン>` を開く（起動時に出る `roji: https://... -> localhost:<ポート>`
 の行か `roji routes` で確かめる）。roji が空いているポートを選ぶので、他の
 Workers のプロジェクトの開発サーバと同時に動かせる。
 
-roji が無い環境では `pnpm dev` を使い、http://localhost:5173 を開く（埋まっていれば vite が
+roji が無い環境では `npm run dev` を使い、http://localhost:5173 を開く（埋まっていれば vite が
 次のポートへ逃げる）。どちらでも Worker は vite の中で動き（`@cloudflare/vite-plugin`）、
 画面と `/api` を同じポートで返す。本番と同じく同一オリジンになる。
 
 ### ローカル開発にも Access の資格情報が要る
 
-**一度デプロイして Access を掛けた後は、`pnpm dev` にも Service Token が要る。**
+**一度デプロイして Access を掛けた後は、`npm run dev` にも Service Token が要る。**
 
 ```
 ✘ [ERROR] Failed to start the remote proxy session. Error reloading remote server:
@@ -100,16 +100,16 @@ Workers AI（`env.AI`）はローカル実行されず必ずリモートに繋�
 `cloudflared access login` を使う経路もあるが、wrangler は非対話と判断するとその経路に入らない。
 Service Token なら対話・非対話を問わない。
 
-| コマンド                | 内容                               |
-| ----------------------- | ---------------------------------- |
-| `pnpm dev:roji`         | 開発サーバ（roji 経由）            |
-| `pnpm dev`              | 開発サーバ（roji なし）            |
-| `pnpm build`            | 画面と Worker を `web/dist` に出力 |
-| `pnpm test`             | Vitest（workerd 上で実行）         |
-| `pnpm test:e2e`         | Playwright（キーバインドの確認）   |
-| `pnpm typecheck`        | `tsc` + `vue-tsc`                  |
-| `pnpm lint`             | ESLint + Prettier                  |
-| `pnpm db:console "SQL"` | ローカル D1 に SQL を投げる        |
+| コマンド                   | 内容                               |
+| -------------------------- | ---------------------------------- |
+| `npm run dev:roji`         | 開発サーバ（roji 経由）            |
+| `npm run dev`              | 開発サーバ（roji なし）            |
+| `npm run build`            | 画面と Worker を `web/dist` に出力 |
+| `npm run test`             | Vitest（workerd 上で実行）         |
+| `npm run test:e2e`         | Playwright（キーバインドの確認）   |
+| `npm run typecheck`        | `tsc` + `vue-tsc`                  |
+| `npm run lint`             | ESLint + Prettier                  |
+| `npm run db:console "SQL"` | ローカル D1 に SQL を投げる        |
 
 ### CI とセキュリティ
 
@@ -139,20 +139,29 @@ Service Token なら対話・非対話を問わない。
 - このリポジトリを自分の GitHub アカウントへクローンする
 - `wrangler.jsonc` を読んで D1（`ratatoskr`）を用意し、`database_id` をクローン先の設定に書き戻す
 - `package.json` の `build` と `deploy` を拾って設定画面に埋め、そのまま実行する。
-  `pnpm deploy` はマイグレーションを当ててから上げるので、空のデータベースに新しいコードが向かわない
+  `npm run deploy` はマイグレーションを当ててから上げるので、空のデータベースに新しいコードが向かわない
 - `.dev.vars.example` に並んでいる名前を尋ねる
 
 **Access の値はこの時点では埋められない。** `ACCESS_TEAM_DOMAIN` と `ACCESS_AUD` は
 アプリを作ってから決まる値なので、空のまま進めてよい（その間 `/api/*` は全て 401 を返し、
 画面は開くが記事は出ない）。デプロイが終わったら下の「Access を掛ける」に進む。
 
-**入れ直す先は Worker の設定ではなく、ビルドの設定。** `pnpm deploy` はデプロイのたびに
+**入れ直す先は Worker の設定ではなく、ビルドの設定。** `npm run deploy` はデプロイのたびに
 この 2 つを設定ごと渡し直す（Worker を消しても 1 コマンドで戻せるようにするため）。
 Worker 側にだけ入れても、次のビルドで空に戻る。
 **Settings → Build → Build Variables and Secrets** に 2 つを入れてから、もう一度ビルドを回す。
 
 以降は自分のアカウントのクローンが正本になる。この本家を追いかけたければ、
 そちらへ upstream として繋いで取り込む。
+
+**パッケージマネージャを pnpm から npm へ移す前（2026 年 12 月まで）にボタンで入れた場合**は、
+ビルドの設定に `pnpm` のコマンドが残っている。upstream を取り込むと `pnpm-lock.yaml` が消えるので、
+取り込む前に **Settings → Build** で次のように書き換える。
+
+| 項目           | 書き換え後       |
+| -------------- | ---------------- |
+| Build command  | `npm run build`  |
+| Deploy command | `npm run deploy` |
 
 ### 手元から入れる
 
@@ -162,7 +171,7 @@ Worker 側にだけ入れても、次のビルドで空に戻る。
 #### 1. D1 を作る
 
 ```bash
-pnpm exec wrangler d1 create ratatoskr
+npx wrangler d1 create ratatoskr
 ```
 
 出力された id を、git 管理外の `.prod.vars` に置く。**アカウント固有の値はこのファイルにだけ書く。**
@@ -177,7 +186,7 @@ ACCESS_AUD=
 EOF
 ```
 
-`pnpm deploy` は毎回ここから `wrangler.deploy.json`（git 管理外）を組み立てる。
+`npm run deploy` は毎回ここから `wrangler.deploy.json`（git 管理外）を組み立てる。
 `wrangler.jsonc` に `database_id` と Access の 2 つを差し込んだものだ。画面と Worker は
 この設定からビルドし、上げるときはビルドが書き出す `web/dist/worker/wrangler.json` を使う。
 
@@ -191,10 +200,10 @@ EOF
 #### 2. 一度デプロイして URL を確定させる
 
 ```bash
-pnpm deploy   # 設定を生成 → 画面と Worker をビルド → migrations を当てる → 上げる
+npm run deploy   # 設定を生成 → 画面と Worker をビルド → migrations を当てる → 上げる
 ```
 
-マイグレーションはデプロイに含めてある。当て直すだけなら `pnpm db:migrate:remote` を単体で回せる。
+マイグレーションはデプロイに含めてある。当て直すだけなら `npm run db:migrate:remote` を単体で回せる。
 
 D1 を指すコマンドは、データベース名ではなく**バインディング名 `DB`** で揃えてある
 （`wrangler.jsonc` の `d1_databases[].binding`）。ボタン経由のクローンでは
@@ -221,7 +230,7 @@ Zero Trust ダッシュボード → **Access → Applications → Create new ap
 作ったアプリの **Application Audience (AUD) Tag** と、Zero Trust のチームドメイン
 （`<team>.cloudflareaccess.com`。ログイン画面の URL のホスト部分でも分かる）を Worker に入れる。
 
-- 手元から入れたなら `.prod.vars` に書いて、もう一度 `pnpm deploy`
+- 手元から入れたなら `.prod.vars` に書いて、もう一度 `npm run deploy`
 
   ```
   ACCESS_TEAM_DOMAIN=<team>.cloudflareaccess.com
@@ -243,7 +252,7 @@ Cloudflare に置いてあるドメインのサブドメインを入口にする
 CUSTOM_DOMAIN=rss.example.com
 ```
 
-`pnpm deploy` がこのホスト名を Custom Domain にし（DNS と証明書は Cloudflare が用意する）、
+`npm run deploy` がこのホスト名を Custom Domain にし（DNS と証明書は Cloudflare が用意する）、
 **workers.dev とプレビュー URL を閉じる**。Access は入口のホスト名ごとに掛けるので、
 入口を 2 つ開けておくと、Access を掛け忘れた側が素通しになりうるため。
 
@@ -251,7 +260,7 @@ workers.dev から移すときは次の順にする。逆にすると、新し�
 
 1. Access のアプリの Destinations に新しいホスト名を足す（AUD は変わらないので `.prod.vars` の
    Access の値はそのまま）
-2. `.prod.vars` に `CUSTOM_DOMAIN` を書いて `pnpm deploy`
+2. `.prod.vars` に `CUSTOM_DOMAIN` を書いて `npm run deploy`
 3. 新しいホスト名で開いて記事が出ることを確かめたら、Destinations から workers.dev のホスト名を外す
 
 入口のオリジンが変わるので、**ブックマークレットは画面から作り直す**（古いものは workers.dev を指している）。
@@ -265,7 +274,7 @@ Cloudflare に置いてあるドメインが要る。
 1. Cloudflare のダッシュボードで、そのドメインの Email Routing を有効にする
 2. Routing rules で受け取り用のアドレス（例: `rss@example.com`）を作り、
    Action を「Send to a Worker」にして `ratatoskr` を選ぶ
-3. `.prod.vars` に同じアドレスを書いて `pnpm deploy`（ボタン経由ならビルドの環境変数に置く）
+3. `.prod.vars` に同じアドレスを書いて `npm run deploy`（ボタン経由ならビルドの環境変数に置く）
 
    ```
    EMAIL_ADDRESS=rss@example.com
@@ -284,7 +293,7 @@ Cloudflare に置いてあるドメインが要る。
 # 200 で {"ok":true} が読めるなら、まだ誰でも中身に触れる状態
 curl -sS -o /dev/null -w '%{http_code}\n' https://<ホスト名>/api/health
 
-pnpm exec wrangler tail   # cron の実行ログ（crawl / purge）を眺める
+npx wrangler tail   # cron の実行ログ（crawl / purge）を眺める
 ```
 
 `/api/health` はアプリ側では認証を通していない（Access の設定を壊したときに切り分けられるように）。
@@ -312,7 +321,7 @@ Worker を消すと、それに紐づく設定も一緒に消える。D1 は別�
 `.prod.vars` さえ手元にあれば、次の 1 つで完全に戻せる。
 
 ```bash
-pnpm deploy   # Worker・cron・Access の値がまとめて復旧する
+npm run deploy   # Worker・cron・Access の値がまとめて復旧する
 ```
 
 Access のアプリケーションは Worker とは別に残るので、作り直す必要はない
@@ -334,9 +343,9 @@ Access のアプリケーションは Worker とは別に残るので、作り�
 D1 は自動で履歴を持っている。バックアップを取っていなくても、時点を指定して戻せる。
 
 ```bash
-pnpm exec wrangler d1 time-travel info DB                     # いまのブックマーク
-pnpm exec wrangler d1 time-travel info DB --timestamp=<ISO8601>
-pnpm exec wrangler d1 time-travel restore DB --timestamp=<ISO8601>
+npx wrangler d1 time-travel info DB                     # いまのブックマーク
+npx wrangler d1 time-travel info DB --timestamp=<ISO8601>
+npx wrangler d1 time-travel restore DB --timestamp=<ISO8601>
 ```
 
 **restore は上書き**なので、戻す前に下のダンプを取っておく（戻した後に「やっぱり戻す前が良かった」が効かなくなる）。
@@ -344,7 +353,7 @@ pnpm exec wrangler d1 time-travel restore DB --timestamp=<ISO8601>
 ### 手元に置く定期ダンプ
 
 ```bash
-pnpm exec wrangler d1 export DB --remote --output "backup-$(date +%Y%m%d).sql"
+npx wrangler d1 export DB --remote --output "backup-$(date +%Y%m%d).sql"
 ```
 
 30 日を超えて遡りたいとき（うっかり大量の購読を解除した、など）はこれしかない。月 1 回も取れば足りる。

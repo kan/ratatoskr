@@ -4,19 +4,21 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "packageManager": "pnpm@11.21.0",
+  "workspaces": [
+    "web"
+  ],
   "scripts": {
-    "dev": "pnpm -C web dev",
-    "dev:roji": "roji run ratatoskr -- pnpm -C web dev",
-    "build": "pnpm -C web build",
+    "dev": "npm run dev -w web",
+    "dev:roji": "roji run ratatoskr -- npm run dev -w web",
+    "build": "npm run build -w web",
     "icons": "node scripts/build-icons.mjs",
-    "deploy": "node scripts/deploy-config.mjs && pnpm -C web build:deploy && pnpm db:migrate:remote && wrangler deploy -c web/dist/worker/wrangler.json",
+    "deploy": "node scripts/deploy-config.mjs && npm run build:deploy -w web && npm run db:migrate:remote && wrangler deploy -c web/dist/worker/wrangler.json",
     "db:migrate": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "node scripts/deploy-config.mjs && wrangler d1 migrations apply DB --remote -c wrangler.deploy.json",
     "db:console": "wrangler d1 execute DB --local --command",
     "cf-typegen": "wrangler types --strict-vars=false",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.e2e.json --noEmit && pnpm -C web typecheck",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.e2e.json --noEmit && npm run typecheck -w web",
     "lint": "eslint . && prettier --check .",
     "test:e2e": "playwright test"
   },
@@ -38,5 +40,9 @@
   "dependencies": {
     "fast-xml-parser": "^5.12.1",
     "postal-mime": "^4.2.1"
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "workerd": true
   }
 }

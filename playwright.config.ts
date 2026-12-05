@@ -49,7 +49,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: 'pnpm -C web dev',
+      command: 'npm run dev -w web',
       url: 'http://localhost:5173',
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
@@ -57,7 +57,7 @@ export default defineConfig({
     {
       // 組み直してから配る。古い dist に当てると、直したはずの Service Worker が
       // 試されないまま緑になる
-      command: 'pnpm build && pnpm -C web preview --port 4173 --strictPort',
+      command: 'npm run build && npm run preview -w web -- --port 4173 --strictPort',
       url: 'http://localhost:4173',
       reuseExistingServer: false,
       timeout: 120_000,

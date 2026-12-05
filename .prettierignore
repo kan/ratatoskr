@@ -1,7 +1,7 @@
 node_modules/
 web/dist/
 .wrangler/
-pnpm-lock.yaml
+package-lock.json
 worker-configuration.d.ts
 
 # テストのフィクスチャは取ってきたものそのまま。整形すると再現性が失われる

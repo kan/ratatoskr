@@ -24,18 +24,15 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
-      # pnpm のバージョンは package.json の packageManager から読む。ここに書くと
-      # 手元と CI で二重管理になり、上げたときに --frozen-lockfile だけが食い違う
-      - uses: pnpm/action-setup@v6.1.1
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm typecheck
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
       # Cloudflare の資格情報も .dev.vars も要らない。理由は vitest.config.ts のコメント
-      - run: pnpm test
+      - run: npm test
 
   e2e:
     name: e2e
@@ -43,16 +40,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: pnpm/action-setup@v6.1.1
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+          cache: npm
+      - run: npm ci
       # playwright.config.ts の 2 つの project はどちらも Desktop Chrome。全ブラウザを
       # 入れると数分持っていかれるので chromium だけにする
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm test:e2e
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
       # 落ちた回のトレース（playwright.config.ts の retain-on-failure）を持ち帰る。
       # ランナーごと消えるので、ここで拾わないと CI でだけ落ちる回を追えない
       - uses: actions/upload-artifact@v7.0.2

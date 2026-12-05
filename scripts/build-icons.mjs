@@ -10,7 +10,7 @@ import { chromium } from '@playwright/test';
  * 描くのは Playwright の Chromium（E2E で既に入っている）。ImageMagick のような
  * 外部の道具を増やさずに済み、ブラウザが実際に描くのと同じ絵になる。
  *
- * 使い方: pnpm icons
+ * 使い方: npm run icons
  */
 
 /**

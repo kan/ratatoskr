@@ -60,7 +60,7 @@ function worker(command: 'build' | 'serve', mode: string, isPreview: boolean) {
       command === 'serve'
         ? (config) => ({ vars: { ...config.vars, ACCESS_DEV_BYPASS: 'true' } })
         : undefined,
-    // ローカルの D1 を pnpm db:migrate（wrangler.jsonc のある repo のルートで動く）と
+    // ローカルの D1 を npm run db:migrate（wrangler.jsonc のある repo のルートで動く）と
     // 同じ場所に置く。既定は vite の root（web/）の下で、マイグレーションの当たっていない
     // 空の D1 を開いてしまう
     // E2E では保存しない（メモリ上の空の D1）。fixtures がモックしていない /api が
@@ -101,7 +101,7 @@ export default defineConfig(({ command, mode, isPreview = false }) => ({
     },
   },
   server: {
-    // roji run の下（pnpm dev:roji）では roji が選んだ PORT で待つ。roji はそのポートへ
+    // roji run の下（npm run dev:roji）では roji が選んだ PORT で待つ。roji はそのポートへ
     // 転送するので、**動かれると繋がらない。** 使用中なら起動に失敗させる。
     // そうでなければ 5173 で、埋まっていれば vite が次へ逃げる
     port: underRoji ? Number(process.env.PORT) : 5173,
