@@ -101,10 +101,15 @@ const listMode = computed(() => {
   return feed !== null && !feeds.finished && (feed.view === 'list') !== viewFlipped.value;
 });
 
-/** 一覧の行を押した。カーソルの無い行ならそこへ移って本文を開く（スマホの行のタップ） */
-function selectSkimRow(entryId: number): void {
+/**
+ * 一覧のカーソルの無い行を押した。そこへ移り、open なら本文も開く（スマホの行のタップ）。
+ * マウスでは移るだけ（SkimList.vue の onPress）
+ */
+function selectSkimRow(entryId: number, open: boolean): void {
   feeds.selectEntry(entryId);
-  expandedId.value = entryId;
+  // 移れなかった（一覧と手元の並びがずれた瞬間に押した）なら、開いている本文に触らない
+  if (feeds.currentEntry?.id !== entryId) return;
+  expandedId.value = open ? entryId : null;
 }
 
 const readerEntry = computed(() => {
@@ -973,6 +978,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
         @toggle="toggleExpanded()"
         @next-feed="feeds.nextFeed()"
         @prev-feed="feeds.prevFeed()"
+        @read-all-and-next="handle(bindingOf('readAllAndNext'))"
         @link="reading.logLink($event)"
         @action="handle(bindingOf($event))"
       />

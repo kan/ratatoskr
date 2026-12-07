@@ -7,6 +7,7 @@ import { bindingOf, releaseKeyFocus, type SkimAction } from '@/lib/keymap';
 import { linkFromClick } from '@/lib/links';
 import { skimOf } from '@/lib/skim';
 import { shownText } from '@/lib/translation';
+import { httpHref } from '@/lib/url';
 
 /**
  * 一覧モード（issue #52）の 1 行。
@@ -39,7 +40,33 @@ const props = defineProps<{
  * action … カーソルの行のボタンが押された。中身はキーの Action そのもので、処理は
  * キーと同じ経路（App.vue の handle）を通る。ボタンの側では何もしない
  */
-const emit = defineEmits<{ press: []; link: [url: string]; action: [action: SkimAction] }>();
+const emit = defineEmits<{
+  /** 行が押された。mouse … マウスで押したか（SkimList が開くかどうかを決める） */
+  press: [mouse: boolean];
+  link: [url: string];
+  action: [action: SkimAction];
+}>();
+
+/**
+ * 直前に行を押した指の種類。click の pointerType はブラウザによって無いことがあるので、
+ * pointerdown でも拾っておく。どちらも無いときはタッチとみなす（行を押せば開く、従来の動き）。
+ * ペンもタッチ側に寄せる（押して読み始める操作に近い）
+ */
+let pressedWithMouse = false;
+
+function onPointerDown(event: PointerEvent): void {
+  pressedWithMouse = event.pointerType === 'mouse';
+}
+
+function onPress(event: MouseEvent): void {
+  // 押した行と離した行が違うと click が来ず、前の値が残る。click 自身が持つ種類を優先する
+  const mouse =
+    event instanceof PointerEvent && event.pointerType !== ''
+      ? event.pointerType === 'mouse'
+      : pressedWithMouse;
+  pressedWithMouse = false;
+  emit('press', mouse);
+}
 
 const shown = computed(() => shownText(props.entry, props.original));
 
@@ -59,16 +86,17 @@ const actions = computed(() => {
   ];
   // ピン・元記事・ブクマは URL が要る。URL を配らないフィードでは出さない（押しても何も起きない）
   if (props.entry.url !== null) {
-    items.push(
-      {
-        action: 'togglePin',
-        label: urlPinned ? 'ピンを外す' : 'ピン',
-        hint: 'ピンする / 外す',
-        on: urlPinned,
-      },
-      { action: 'openOriginal', label: '元記事', hint: '元記事を新しいタブで開く' },
-      { action: 'bookmarkEntry', label: 'ブクマ', hint: '外部ブックマークに送る' },
-    );
+    items.push({
+      action: 'togglePin',
+      label: urlPinned ? 'ピンを外す' : 'ピン',
+      hint: 'ピンする / 外す',
+      on: urlPinned,
+    });
+    // 元記事は http / https に限って開く（App.vue の shownEntryHref）。開けない記事では出さない
+    if (httpHref(props.entry.url) !== null) {
+      items.push({ action: 'openOriginal', label: '元記事', hint: '元記事を新しいタブで開く' });
+    }
+    items.push({ action: 'bookmarkEntry', label: 'ブクマ', hint: '外部ブックマークに送る' });
   }
   if (props.entry.translation !== undefined) {
     items.push({
@@ -133,7 +161,9 @@ function onLoadError(event: Event): void {
       "
       :data-testid="`skim-row-${entry.id}`"
       :data-active="state === 'active' ? 'true' : undefined"
-      @click="emit('press')"
+      @pointerdown="onPointerDown"
+      @pointercancel="pressedWithMouse = false"
+      @click="onPress"
     >
       <p class="text-sm" :class="state === 'active' ? 'font-bold' : ''">
         <span

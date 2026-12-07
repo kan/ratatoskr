@@ -38,7 +38,10 @@ const emit = defineEmits<{ prev: []; next: []; open: []; pin: [] }>();
  * 出すだけで開くとは限らないので数えない
  */
 function onAuxClick(event: MouseEvent): void {
-  if (event.button === 1) emit('open');
+  if (event.button !== 1) return;
+  // nav の @click を通らないので、ここでフォーカスを外す。残ると次の Enter でまた開く
+  releaseKeyFocus(event);
+  emit('open');
 }
 </script>
 

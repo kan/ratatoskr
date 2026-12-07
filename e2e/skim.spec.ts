@@ -162,3 +162,39 @@ test('購読管理画面の「一覧」で保存し、新着の多いフィー�
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('skim-row-11')).toBeVisible();
 });
+
+test('マウスで別の行を押すと移るだけで本文は開かず、もう一度押すと開く', async ({ page }) => {
+  // PC では行を次々に押して選り分ける。押すたびに開くと一覧が崩れる
+  // （スマホのタップは移って開く。e2e/mobile.spec.ts）
+  const recorder = await mockApi(page, { feeds: { 1: { view: 'list' } } });
+  await openApp(page);
+
+  const second = page.getByTestId('skim-row-12');
+  await second.click();
+  await expect(second).toHaveAttribute('data-active', 'true');
+  await expect(page.getByTestId('skim-body-12')).toBeHidden();
+  // 移っただけでも、カーソルが乗った行までは既読になる
+  await expect
+    .poll(() => recorder.readMarks, { timeout: SEND_TIMEOUT })
+    .toContainEqual({ feedId: 1, watermark: 12 });
+
+  await second.click();
+  await expect(page.getByTestId('skim-body-12')).toBeVisible();
+});
+
+test('一覧の末尾のボタンで、このフィードを全て既読にして次へ進む（Shift+S と同じ）', async ({
+  page,
+}) => {
+  const recorder = await mockApi(page, { feeds: { 1: { view: 'list' } } });
+  await openApp(page);
+  await expect(page.getByTestId('skim-row-11')).toHaveAttribute('data-active', 'true');
+
+  const readAll = page.getByTestId('skim-read-all');
+  await expect(readAll).toHaveAttribute('title', /（Shift\+S）/u);
+  await readAll.click();
+
+  await expect(page.getByTestId('entry-title')).toHaveText('夕刊の 1 本目');
+  await expect
+    .poll(() => recorder.readMarks, { timeout: SEND_TIMEOUT })
+    .toContainEqual({ feedId: 1, watermark: 12 });
+});
