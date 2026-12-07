@@ -24,6 +24,7 @@ import { linkRowsOf, linksIn, type LinkRow } from '@/lib/links';
 import { shownText } from '@/lib/translation';
 import { hasSeenHelp, markHelpSeen } from '@/lib/prefs';
 import { toggleTheme, useTheme } from '@/lib/theme';
+import { httpHref } from '@/lib/url';
 import { useCompact } from '@/lib/viewport';
 import type { Pin } from '@shared/types';
 import { useEntriesStore } from '@/stores/entries';
@@ -245,6 +246,15 @@ const emptyLabel = computed(() =>
  * 押したキーが見えていない記事に効く（issue #28）
  */
 const shownEntry = computed(() => (feeds.finished ? null : feeds.currentEntry));
+
+/**
+ * 元記事として開く URL（ボトムバーの「開く」と v）。**href に入れるので http / https に限る。**
+ * javascript: を入れると、押したときにこの画面の中で実行される
+ */
+const shownEntryHref = computed(() => {
+  const url = shownEntry.value?.url;
+  return url ? httpHref(url) : null;
+});
 
 const currentPinned = computed(() => {
   const url = shownEntry.value?.url;
@@ -688,8 +698,9 @@ function openDetached(url: string): void {
 
 /** 元記事を開く（v） */
 function openOriginal(): void {
-  const url = shownEntry.value?.url;
-  if (!url) return;
+  // バーの「開く」と同じ URL に限る。押す場所で開けたり開けなかったりしないように
+  const url = shownEntryHref.value;
+  if (url === null) return;
   openDetached(url);
   reading.logOpen();
 }
@@ -994,11 +1005,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
         :at-first-entry="atFirstEntry"
         :at-last-entry="atLastEntry"
         :pinned="currentPinned"
-        :can-open="Boolean(shownEntry?.url)"
+        :open-url="shownEntryHref"
         :showing-entry="!feeds.finished"
         @prev="feeds.prevEntry()"
         @next="feeds.nextEntry()"
-        @open="openOriginal()"
+        @open="reading.logOpen()"
         @pin="togglePin()"
       />
     </main>

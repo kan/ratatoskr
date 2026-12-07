@@ -82,3 +82,32 @@ test('記事を移ると表示していた時間を、v で元記事を開いた
   expect(dwell).toMatchObject({ entryId: 11, feedId: 1 });
   expect(dwell?.kind === 'dwell' && dwell.seconds).toBeGreaterThanOrEqual(1);
 });
+
+test('バーの「開く」はリンクで、Ctrl+クリックで開いても元記事を開いたことを送る', async ({
+  page,
+  context,
+}) => {
+  // 裏のタブで開けるのはブラウザ自身が開くリンクだけ。window.open では必ず前面に出る
+  // 開いたタブは page の外なので mockApi では受けられない。外へ取りに行かせない
+  await context.route(/^https:\/\/example\.com\//, (route) =>
+    route.fulfill({ contentType: 'text/html', body: '' }),
+  );
+  const api = await mockApi(page);
+  await openApp(page);
+  await expect(page.getByTestId('entry-title')).toHaveText('朝刊の 1 本目');
+
+  const link = page.getByTestId('bottom-open');
+  await expect(link).toHaveAttribute('href', 'https://example.com/1/entries/11');
+  await expect(link).toHaveAttribute('target', '_blank');
+
+  context.on('page', (opened) => void opened.close());
+  await link.click({ modifiers: ['ControlOrMeta'] });
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+
+  await expect
+    .poll(() => api.events.filter((event) => event.kind === 'open'), { timeout: 10_000 })
+    .toEqual([expect.objectContaining({ kind: 'open', entryId: 11 })]);
+});

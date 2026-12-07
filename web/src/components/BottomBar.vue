@@ -21,8 +21,8 @@ defineProps<{
   /** 最終記事にいるか。「次へ」がフィード移動に変わる */
   atLastEntry: boolean;
   pinned: boolean;
-  /** 元記事の URL があるか。無い記事では「開く」が効かない */
-  canOpen: boolean;
+  /** 元記事の URL。null の記事では「開く」が効かない */
+  openUrl: string | null;
   /**
    * 記事を出しているか。読み終えた画面では偽になり、「ピン」と「次へ」を押せなくする。
    * **バーそのものは消さない**（issue #28）。消すとスマホでは戻る手段が無くなるうえ、
@@ -31,7 +31,15 @@ defineProps<{
   showingEntry: boolean;
 }>();
 
-defineEmits<{ prev: []; next: []; open: []; pin: [] }>();
+const emit = defineEmits<{ prev: []; next: []; open: []; pin: [] }>();
+
+/**
+ * 中クリックは click ではなく auxclick で届く。右クリック（button 2）はメニューを
+ * 出すだけで開くとは限らないので数えない
+ */
+function onAuxClick(event: MouseEvent): void {
+  if (event.button === 1) emit('open');
+}
 </script>
 
 <template>
@@ -60,12 +68,33 @@ defineEmits<{ prev: []; next: []; open: []; pin: [] }>();
     >
       ◀ {{ atFirstEntry ? '前のフィード' : '前の記事' }}
     </button>
-    <button
-      type="button"
-      class="w-12 shrink-0 py-3.5 md:py-1.5 text-neutral-700 active:bg-neutral-200 disabled:text-neutral-400 dark:text-neutral-300 dark:active:bg-neutral-800 dark:disabled:text-neutral-600"
+    <!--
+      「開く」だけはボタンではなくリンクにする。**裏のタブで開けるようにするため。**
+      window.open で開いたタブには必ずフォーカスが移り、ページから裏で開く手段は無い。
+      本物のリンクなら、Ctrl+クリック・中クリック・長押しのメニューでブラウザ自身が
+      裏で開く。開くのはブラウザなので、親へは記録のために知らせるだけ。
+      長押しや右クリックのメニュー、タブバーへのドラッグで開いたときはイベントが来ないので、
+      その分は記録に残らない（ドラッグを止めないのは、それも裏で開く手段の 1 つだから）。
+      a には disabled が無いので、URL の無い記事では押せないボタンを出す
+    -->
+    <a
+      v-if="openUrl !== null"
+      :href="openUrl"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="flex w-12 shrink-0 items-center justify-center py-3.5 md:py-1.5 text-neutral-700 active:bg-neutral-200 dark:text-neutral-300 dark:active:bg-neutral-800"
       data-testid="bottom-open"
-      :disabled="!canOpen"
-      @click="$emit('open')"
+      @click="emit('open')"
+      @auxclick="onAuxClick"
+    >
+      開く
+    </a>
+    <button
+      v-else
+      type="button"
+      class="w-12 shrink-0 py-3.5 md:py-1.5 text-neutral-400 dark:text-neutral-600"
+      data-testid="bottom-open"
+      disabled
     >
       開く
     </button>
