@@ -15,6 +15,7 @@
 | 領域 | 採用技術 |
 | --- | --- |
 | ランタイム | Cloudflare Workers (Static Assets 同梱) |
+| Workers の管理 | `cf` CLI + `@cloudflare/vite-plugin` 2.x（設定は `cloudflare.config.ts`。wrangler は使わない） |
 | DB | Cloudflare D1 (SQLite) |
 | 定期実行 | Cron Triggers |
 | フロントエンド | Vue 3 (Composition API) + TypeScript |
@@ -33,24 +34,27 @@
 ```
 .
 ├── CLAUDE.md
+├── cloudflare.config.ts # Worker の設定（cf と vite-plugin が読む）
+├── vite.config.ts      # 画面と Worker を 1 つの Vite で組む
+├── index.html          # 画面の入口（Vite の root がルートなのでここに置く）
 ├── docs/               # 設計ドキュメント(この下は人間が管理。勝手に書き換えない)
-├── migrations/         # D1 マイグレーション。連番 + 説明的な名前
+├── migrations/         # D1 マイグレーション。連番 + 説明的な名前。Worker に埋め込まれる
+├── scripts/            # アイコンの生成、本番の値の読み込み（prod-vars.mjs）
 ├── src/                # Worker 側
-│   ├── index.ts        # エントリポイント。fetch と scheduled の両ハンドラ
+│   ├── index.ts        # エントリポイント。fetch と scheduled と email のハンドラ
 │   ├── retention.ts    # 保持期間による記事削除（1 日 1 回の cron）
 │   ├── api/            # API ハンドラ。1 エンドポイント 1 ファイル
 │   ├── crawler/        # フィード取得・パース・サニタイズ・保存
-│   ├── db/             # D1 クエリ。SQL はここに閉じ込める
+│   ├── db/             # D1 クエリ。SQL はここに閉じ込める（migrate.ts はスキーマの適用）
 │   └── lib/            # 認証、エラー、共通型
-├── web/                # Vue アプリ
+├── web/                # Vue アプリ（package.json は持たない。依存はルートにまとめてある）
 │   ├── src/
 │   │   ├── components/
 │   │   ├── stores/     # Pinia
 │   │   ├── lib/        # api クライアント、IndexedDB、keymap、prefetch
 │   │   └── main.ts
-│   └── index.html
-├── shared/             # Worker と web で共有する型定義
-└── wrangler.jsonc
+│   └── public/         # アイコンと manifest（Vite の publicDir）
+└── shared/             # Worker と web で共有する型定義
 ```
 
 ## 開発コマンド
@@ -60,16 +64,15 @@ npm install
 
 npm run dev:roji           # roji 経由で開発サーバを起動（roji がある環境では必ずこちら）
 npm run dev                # roji なしで開発サーバを起動
-npm run build              # 画面と Worker を Vite でビルド（web/dist/client と web/dist/worker）
-npm run deploy             # 本番デプロイ（migrations を当ててから上げる）
+npm run build              # 画面と Worker と sw.js を Vite でビルド（.cloudflare/output）
+npm run preview            # ビルドした出力を手元で配る
+npm run deploy             # 本番デプロイ（cf deploy --mode deploy --no-provision）
 
-npm run db:migrate         # ローカル D1 にマイグレーション適用
-npm run db:migrate:remote  # 本番 D1 に適用
-npm run db:console         # ローカル D1 に SQL を投げる
+npm run db:console         # ローカル D1 に SQL を投げる（cf d1 raw）
 
 npm run test               # Vitest (Worker + web のユニット)
 npm run test:e2e           # Playwright
-npm run typecheck          # vue-tsc + tsc --noEmit
+npm run typecheck          # cf workers types + tsc --noEmit + vue-tsc
 npm run lint               # ESLint + Prettier
 ```
 
@@ -86,31 +89,34 @@ M0 の実装で判明した、環境まわりの制約と手順。
 
 ```bash
 npm install        # esbuild / workerd の postinstall 許可は package.json の allowScripts にコミット済み
-npm run db:migrate # .wrangler/ は未コミット。クローン直後のローカル D1 は空
-cp .dev.vars.example .dev.vars   # Access の値を埋める（後述）
+npx cf auth login  # Workers AI はリモートに繋ぐので、開発サーバにもログインが要る（後述）
 cp .env.example .env             # デプロイ後は Workers AI の接続にも要る（後述）
 npm run dev:roji                 # roji が無い環境では npm run dev（後述）
 ```
 
-`.dev.vars` は git 管理外なので、クローン直後は雛形から作る。ここに書いた値は
-`wrangler.jsonc` の `vars` を上書きする。
+ローカルの D1 のスキーマは、`/api` の要求を最初に受けたとき（`/api/health` を除く）に Worker が当てる（後述）。
+マイグレーションのコマンドは無い。
 
-Access の検証を飛ばす `ACCESS_DEV_BYPASS` を `vars` に載せていないのは、
-デプロイに含めたくないため。**あれは `web/vite.config.ts` が vite-plugin の `config` で
+Access の検証を飛ばす `ACCESS_DEV_BYPASS` を `cloudflare.config.ts` に載せていないのは、
+デプロイに含めたくないため。**あれは `vite.config.ts` が vite-plugin の `config` で
 開発サーバ（`command === 'serve'`）にだけ渡している。** 渡らないと `/api/*` が全て 401 になる。
-ビルドでも渡すと、出力の `wrangler.json` の `vars` に残ってデプロイされる。バイパスは
+ビルドでも渡すと、出力の設定に残ってデプロイされる。バイパスは
 **localhost 宛の要求にしか効かない**ので、デプロイ先に紛れ込んでも認証が
 素通りすることはない（`src/lib/auth.ts`）。roji の URL で開いても効くのは、
-`web/vite.config.ts` の `apiHostToLocalhost` が `/api` の要求のホスト名を `localhost` に
+`vite.config.ts` の `apiHostToLocalhost` が `/api` の要求のホスト名を `localhost` に
 書き換えるから。**これを外すか `cloudflare()` より後ろに置くと、roji 経由の `/api` が全て 401 になる。**
 
-**アカウント固有の値は追跡させない**（このリポジトリは公開）。`wrangler.jsonc` には
-D1 の `database_id` も Access の値も書かない（`vars` には名前だけ置き、値は空）。
-全て `.prod.vars`（git 管理外）に置き、`scripts/deploy-config.mjs` が値を差し込んだ
-`wrangler.deploy.json` を組み立てて `npm run deploy` がそれでビルドする（後述）。手順は README の
-「デプロイ」を参照。
+**`.dev.vars` は使わない。** vite-plugin 2.x では `.dev.vars` が `bindings.text()` の値を
+打ち消さない（kan/fushihara.net#69）。開発サーバの vars は `cloudflare.config.ts` の mode で決まる。
 
-Node は 24 系。パッケージマネージャは Node に付いてくる npm（workspaces で `web/` を含める）。
+**アカウント固有の値は追跡させない**（このリポジトリは公開）。`cloudflare.config.ts` には
+D1 の ID も Access の値も書かない。全て `.prod.vars`（git 管理外）に置き、`npm run deploy` の
+`deploy` の mode でだけ読む（後述）。手順は README の「デプロイ」を参照。
+
+Node は 24 系。パッケージマネージャは Node に付いてくる npm。**workspaces は使わない**
+（単一パッケージ。`web/` は package.json を持たない）。cf はルートが workspace のルートだと
+「run in the root of a workspace」で止まり、Deploy to Cloudflare のボタンはルートの
+`cloudflare.config.ts` を見て cf の repo と判断するため（issue #62）。
 
 ### 依存バージョンの制約
 
@@ -120,16 +126,17 @@ Node は 24 系。パッケージマネージャは Node に付いてくる npm�
   **旧名の `@cloudflare/vitest-pool-workers` を入れない**（0.23.0 で deprecated になり、
   依存を完全一致で固定したまま更新されない）。`defineWorkersConfig` は旧パッケージの古い API で、このパッケージには無い。
   `env` は `cloudflare:test` ではなく `cloudflare:workers` から import する
-- `@cloudflare/vite-plugin`（1.x）は wrangler を完全一致の版で依存に持ち、peer でも
-  `^` で求める。vite-plugin を上げたら、ルートの `wrangler` も peer の下限を満たす版へ上げる
-  （今は 1 つの wrangler に揃っている。`npm ls wrangler` で確かめる）
+- **wrangler を依存に戻さない。** `@cloudflare/vite-plugin` 2.x、`cf`、vitest-plugin の
+  どれも wrangler に依存しない（`npm ls wrangler` が空）。**wrangler の設定ファイル
+  （`wrangler.jsonc` など）も置かない。** あると、ボタンは cf の repo ではなく wrangler の repo として扱う。
+  cf に無いコマンド（D1 の SQL への書き出し）は `npx wrangler` で一時的に呼ぶ
 - テストから Worker の `fetch` を直接呼ぶときは `Request` ではなく `IncomingRequest`
   別名が必要（`src/api/health.test.ts` のパターンに従う）
 
 ### ローカル実行の細かい点
 
 - **roji が使える環境では、開発サーバを `npm run dev:roji` で起動する。その環境では
-  `npm run dev`、`vite`、`wrangler dev` を直接実行して起動しない。** ポートを固定すると、
+  `npm run dev`、`vite`、`cf dev` を直接実行して起動しない。** ポートを固定すると、
   他の Workers のプロジェクトの開発サーバとぶつかる。`roji run` は空いているポートを選び、
   `https://ratatoskr.<roji のドメイン>` という決まった URL を付ける
   - roji が使えるかは、`command -v roji` が成功し、`roji health` が「正常」を返すことで
@@ -140,61 +147,67 @@ Node は 24 系。パッケージマネージャは Node に付いてくる npm�
     vite が次のポートへ逃げる
 - 開発サーバは **vite 1 つ**。Worker は `@cloudflare/vite-plugin` で vite の中の workerd で動き、
   画面と `/api` を同じポートで返す（本番と同じく同一オリジン。クライアントは常に相対パスで
-  `/api` を叩けばよい）。`wrangler dev` は使わない。**デバッガのポートは起動のたびに OS に
-  空きを選ばせる**（`web/vite.config.ts` の `inspectorPort: 0`）。vite-plugin の既定は 9229 から
+  `/api` を叩けばよい）。**デバッガのポートは起動のたびに OS に
+  空きを選ばせる**（`vite.config.ts` の `inspectorPort: 0`）。vite-plugin の既定は 9229 から
   順に探すので、同じ PC の他の vite-plugin と取り合いになって起動に失敗する
-- **ローカルの D1 の保存先は repo のルートの `.wrangler/state`**（`persistState`）。vite-plugin の
-  既定は vite の root（`web/`）の下で、`npm run db:migrate` の当たっていない空の D1 を開いてしまう
+- **`vite.config.ts` と `index.html` は repo のルートに置く。** vite-plugin 2.x は
+  `configPath` を持たず、Vite の root で `cloudflare.config.ts` を探す。root を `web/` にすると
+  Worker がビルドされず、`cf build` も出力を見つけられない
+  - **root がルートなので、開発サーバは repo の中のファイルをパスで返せる。** `.prod.vars` は
+    `server.fs.deny` で塞いである（塞がないと `GET /.prod.vars` が本番の値を返す）。
+    ルートに秘密の値を持つファイルを足したら、ここにも足す
 - 終了は `Ctrl+C`。vite も workerd も止まり、roji のルートも取り消される
-- **ローカル D1 のファイル名は `database_id` から決まる。** `.wrangler/state/v3/d1/` に
-  `<hash>.sqlite` として置かれ、この hash が id ごとに違う。つまり **`wrangler.jsonc` の
-  `database_id` を変えたり外したりすると、その瞬間から空の別 DB を見に行く。**
-  手元のデータは消えていないが、古い方のファイルに置き去りになる（`database_id` を
-  元の値に戻した設定で `--local` を引けば読み出せる）。実際、アカウント固有の値を
-  git 管理外にした際に `database_id` ごと外したので、全ての開発機で一度これが起きた
-- **`--local` に `wrangler.deploy.json` を使わない。** あちらには本番の `database_id` が
-  入っているので、また別の空 DB が開く。ローカル作業は常に既定の `wrangler.jsonc`。
-  `wrangler.deploy.json` は `--remote` 用（`npm run db:migrate:remote` と `npm run deploy`）
+- **ローカルの D1 は `.cloudflare/state/` にあり、ファイル名は D1 の ID から決まる。**
+  `cloudflare.config.ts` は開発とテストの mode でダミーの ID
+  （`00000000-0000-4000-8000-000000000000`）を書き、開発サーバと `cf d1 raw <ID> --local` が
+  同じ D1 を見るようにしてある。**この ID を変えると、それ以降は空の別 DB を見に行く**
+  （古いファイルは残る）。cf へ移る前のデータは `.wrangler/state/` に残っている（README「開発」）
+- **スキーマは Worker が自分で当てる**（`src/db/migrate.ts`。`migrations/*.sql` をビルドに埋め込み、
+  isolate ごとに 1 回、認証を通った `/api` の要求・cron・メールの処理の前に未適用のものを当てる）。
+  `/api/health` は通さない。D1 の疎通を返す口なので、当てるのに失敗しても素の 500 にしない。
+  ボタンが `cf build` と `cf deploy --prebuilt` しか実行せず、`cf d1 migrations apply` は
+  D1 の ID しか受け付けないため（issue #62）。記録は wrangler と同じ `d1_migrations`。
+  **`CREATE TRIGGER` の `BEGIN … END` は文の分割が扱えない**（`splitSql`）。要るようになったら
+  分割と `src/db/migrate.test.ts` の突き合わせを直す
 - **本番のデータを手元に持ってくる**なら
-  `wrangler d1 export DB --remote -c wrangler.deploy.json --no-schema` で抜き、
+  `npx wrangler d1 export ratatoskr --remote --no-schema` で抜き（cf には書き出しのコマンドが無い）、
   `INSERT INTO "feeds"` / `"entries"` の行だけを流し込む（`d1_migrations` と
-  `sqlite_sequence` はローカルの方が正しい）。`wrangler d1 execute --file` は本文の長い
-  記事で `SQLITE_TOOBIG` になるので、`.wrangler/state/v3/d1/<hash>.sqlite` へ
-  sqlite3 で直接書く方が速い。書き込み中の競合を避けるため `npm run dev` は止めておく
-- `npm run db:console` は SQL を引数で渡す: `npm run db:console "SELECT * FROM feeds"`
-- cron のローカル発火: `curl "http://localhost:<ポート>/cdn-cgi/local/scheduled"`。ポートは
-  vite の画面のポート（roji の下では起動時の `roji: https://... -> localhost:<ポート>` の行）
+  `sqlite_sequence` はローカルの方が正しい）。本文の長い記事は 1 文の上限に当たるので、
+  `.cloudflare/state/v3/d1/miniflare-D1DatabaseObject/<hash>.sqlite` へ
+  sqlite3 で直接書く方が速い。書き込み中の競合を避けるため開発サーバは止めておく
+- `npm run db:console` は SQL を引数で渡す: `npm run db:console "SELECT * FROM feeds"`。
+  `cf d1 query` は `--local` に対応していないので、`cf d1 raw` を使っている
+- cron のローカル発火: `curl "http://localhost:<ポート>/cdn-cgi/local/scheduled?cron=<cron の文字列>"`。
+  ポートは vite の画面のポート（roji の下では起動時の `roji: https://... -> localhost:<ポート>` の行）
 - **Service Worker は本番ビルドにだけ登録する。** `npm run dev` では登録されない（Vite が
   モジュールを都度配るので、間にキャッシュを挟むと何が古いのか分からなくなる）。
-  オフライン動作を手元で見るときは `npm run build && npm run preview -w web`。preview でも Worker が
-  動き、`/api` は手元の D1 で答える。Workers AI には繋がない（`web/vite.config.ts`）
+  オフライン動作を手元で見るときは `npm run build && npm run preview`。preview でも Worker が
+  動き、`/api` は手元の D1 で答える。Workers AI には繋がない（`vite.config.ts`）
 - **Workers AI（`env.AI`）は必ずリモートに繋ぎに行く。** 開発サーバでもローカル実行はされず、
-  Cloudflare のアカウントに接続する（`wrangler login` 済みであること）。
+  Cloudflare のアカウントに接続する（`npx cf auth login` 済みであること）。
   **接続先はデプロイ済みの workers.dev ホスト名なので、そこに Access を掛けた後は
   ローカル開発にも Access の Service Token が要る**（`.env` に置く。README「開発」）。
-  無いと `npm run dev` が「Failed to start the remote proxy session」で止まる。テストでは
-  `vitest.config.ts` の `remoteBindings: false` で無効にしてあるので、テストから実際に
+  テストでは `vitest.config.ts` の `remoteBindings: false` で無効にしてあるので、テストから実際に
   呼ぶことはできない（`src/crawler/choose.test.ts` のように差し替えて呼ぶ）。E2E の開発サーバは
   `playwright.config.ts` が渡す `RATATOSKR_E2E` で、preview は常に、同じく無効にしている
-- **`wrangler.jsonc` にアカウント固有の値を書かない。** デプロイ時に
-  `scripts/deploy-config.mjs` が `.prod.vars` から D1 の `database_id` と `vars` の中身を
-  差し込んだ設定を書き出す（Access の 2 つ。名前は `wrangler.jsonc` の `vars` が正で、
-  `Env` の型もそこから生成される。値が空なので `cf-typegen` には `--strict-vars=false` が要る）。
-  **secret ではなく vars なのは、デプロイのたびに必ず渡す運用だから**（secret は渡さなければ
-  前の版から引き継ぐ仕組みで、Worker がまだ無い初回デプロイは引き継ぎ元が無くて止まる）
-- **デプロイの経路は 2 つある。** 手元（`.prod.vars`）と、README の Deploy to Cloudflare
-  ボタン。両対応のための決めごと（設定の id を拾う・vars は空でも必ず渡す・
-  マイグレーションを `deploy` に含める・D1 はバインディング名 `DB` で指す）は
-  **`scripts/deploy-config.mjs` の冒頭コメントが正本**。触るときは先にあれを読む
-- **デプロイは、ビルドが書き出した `web/dist/worker/wrangler.json` で行う。** vite-plugin は
-  ビルドの時点で設定を読んで出力に焼き込むので、`npm run deploy` は先に `wrangler.deploy.json` を
-  作り、`vite build --mode deploy`（`web` の `build:deploy`）でそこから組む。
-  **`wrangler deploy` を `wrangler.jsonc` や `wrangler.deploy.json` で実行しない。** Vite の出力を
-  使わず、wrangler が Worker をバンドルし直す。ルートで `-c` 無しに実行しても同じで、
-  `web/.wrangler/deploy/config.json` の転送は、置き場所が `wrangler.jsonc` と違うので効かない
+- **`cloudflare.config.ts` は mode で値の出どころを分ける。** 表は冒頭のコメントが正本で、
+  触るときは先にあれを読む。要点は次のとおり
+  - `deploy`（`npm run deploy`）だけが `.prod.vars` を読む。開発サーバとテストに本番の値を入れない
+  - `production` は Deploy to Cloudflare のボタンの形（ボタンは `--mode` を付けずに `cf build`
+    を実行する）。D1 の ID を書かず、初回のデプロイで作らせる。vars はビルドの環境変数から読む
+  - **secret ではなく vars なのは、デプロイのたびに必ず渡す運用だから**（secret は渡さなければ
+    前の版から引き継ぐ仕組みで、Worker がまだ無い初回デプロイは引き継ぎ元が無くて止まる）
+- **`cloudflare.config.ts` から `src/` のファイルを import しない。** 開発サーバの Worker が
+  そのファイルを「Failed to load url」で読めなくなる。cron の文字列を `src/cron.ts` と
+  二重に持っているのはこのため（食い違いは `src/index.test.ts` が見る）。Node の API を使う
+  処理は `scripts/prod-vars.mjs` に分けてある（Worker の tsconfig が Env の型を作るために
+  このファイルを読み、そちらには Node の型が無い）
+- **`npm run deploy` は `--no-provision` を付ける。** 付けないと、`.prod.vars` の ID が
+  読めなかったときに空の D1 を新しく作り、本番の向き先が変わる
+- **Service Worker（`sw.js`）は `vite build` の中で組む**（`vite.config.ts` の `serviceWorker`）。
+  ボタンは `cf build` しか実行しないので、別のコマンドに分けると sw.js が上がらない
 - **ボタン経由の経路は実際に押して確かめていない。** 別の Cloudflare アカウントが要るため。
-  wrangler の実装と公式ドキュメントから組み立てた想定なので、初めて誰かが押したときは
-  ビルドログを見ること
+  公式ドキュメントから組み立てた想定なので、初めて誰かが押したときはビルドログを見ること
 
 ## 絶対に守るアーキテクチャ上の不変条件
 
@@ -237,9 +250,9 @@ Claude Code が間違えやすい点です。
 - **`fetch` の待ち時間は CPU 時間に計上されない。** I/O 待ちが多いこと自体は問題にならない
 - **D1 には長時間トランザクションがない。** 複数ステートメントは `batch()` にまとめる
 - **Static Assets の SPA フォールバックは、ナビゲーション要求を Worker より先に横取りする。**
-  `not_found_handling: "single-page-application"` は、アセットに一致しない要求のうち
+  `notFoundHandling: "single-page-application"` は、アセットに一致しない要求のうち
   `Sec-Fetch-Mode: navigate` のものを `index.html` で返し、Worker を呼ばない。
-  そのため `wrangler.jsonc` の `assets.run_worker_first` に `/api/*` を指定して、
+  そのため `cloudflare.config.ts` の `assets.runWorkerFirst` に `/api/*` を指定して、
   API は必ず Worker に渡す。**外すと、リンクを踏んで開く API だけが静かに壊れる**
   （M5 の OPML 書き出しで実際に踏んだ。`<a href="/api/opml" download>` のクリックが
   ナビゲーション要求にあたり、OPML の代わりに画面の HTML がダウンロードされた）。
@@ -257,7 +270,8 @@ Claude Code が間違えやすい点です。
   Cache API に書いた分は Service Worker（`web/src/sw.ts`）がオフラインで画像を出すために読む
 - **Service Worker とページで共有する取り決めは `web/src/lib/sw-policy.ts` に置く。** キャッシュ名と
   要求の振り分けが両側に散ると、先読みの温め先と読み出し先がずれても誰も気付けない。
-  `sw.ts` は別ビルド（`web/vite.sw.config.ts`）で `dist/sw.js` に固定名で出す
+  `sw.ts` は画面のビルドの中の別ビルド（`vite.config.ts` の `serviceWorker`）で、画面の出力に
+  `sw.js` の固定名で出す
 
 ## コーディング規約
 

@@ -56,11 +56,25 @@ Cloudflare Workers (Static Assets) / D1 / Cron Triggers / Workers AI / Vue 3 + T
 
 ```bash
 npm install
-cp .dev.vars.example .dev.vars   # Access の値を埋める（検証を飛ばすバイパスは開発サーバが渡す）
+npx cf auth login                # Workers AI はリモートに繋ぐので、開発サーバにもログインが要る
 cp .env.example .env             # Workers AI の接続に要る（下記。デプロイ後だけ）
-npm run db:migrate               # ローカル D1 にスキーマを適用
 npm run dev:roji                 # roji がある環境。無ければ npm run dev
 ```
+
+Access の検証は、開発サーバでは localhost 宛の要求に限って飛ばす（`vite.config.ts` が開発サーバにだけ
+`ACCESS_DEV_BYPASS` を渡す）。手元に置く Access の値は無い。
+
+ローカルの D1 は `.cloudflare/state/` に作られる。スキーマは、最初の `/api` の要求を受けたときに
+Worker が当てる（`src/db/migrate.ts`）。マイグレーションのコマンドは無い。
+
+**cf へ移る前（2026 年 12 月まで）のローカルの D1 は `.wrangler/state/` に残っている。**
+引き継ぐ手順は次のとおり。
+
+1. 開発サーバを一度起動し、`/api` を 1 回開いてから止める（新しい D1 のファイルができる）
+2. `.wrangler/state/v3/d1/miniflare-D1DatabaseObject/` の中の `<hash>.sqlite`
+   （`metadata.sqlite` ではない方）を、`.cloudflare/state/v3/d1/miniflare-D1DatabaseObject/` の
+   `<hash>.sqlite` へ上書きで写す
+3. 写した先と同じ名前の `-shm` と `-wal` があれば消す
 
 [roji](https://github.com/kan/roji) がある環境では `npm run dev:roji` で起動し、
 `https://ratatoskr.<roji のドメイン>` を開く（起動時に出る `roji: https://... -> localhost:<ポート>`
@@ -83,33 +97,31 @@ roji が無い環境では `npm run dev` を使い、http://localhost:5173 を�
 
 Workers AI（`env.AI`）はローカル実行されず必ずリモートに繋ぐが、その接続先が
 **デプロイ済みの workers.dev ホスト名**で、そこに Access を掛けてあるため、
-ローカルの wrangler が自分の Worker の入口で止められる。`wrangler login` は
-関係ない（あれは Cloudflare API の認可。Access は HTTP の関門なので別経路）。
+開発サーバが自分の Worker の入口で止められる。`cf auth login` では
+通れない（あれは Cloudflare API の認可。Access は HTTP の関門なので別経路）。
 
 1. Zero Trust → **Access → Service Auth → Service Tokens → Create Service Token**。
-   名前は `wrangler-dev` など。**Client Secret はこの一度しか表示されない**
+   名前は `ratatoskr-dev` など。**Client Secret はこの一度しか表示されない**
 2. `cp .env.example .env` して、出た値を `CLOUDFLARE_ACCESS_CLIENT_ID` と
    `CLOUDFLARE_ACCESS_CLIENT_SECRET` に入れる（`.env` は git 管理外。
-   Worker に渡る変数ではないので `.dev.vars` とは別のファイル）
+   Worker に渡る変数ではなく、開発サーバ自身が使う）
 3. `ratatoskr` の Access アプリに、**Action = Service Auth**、
-   Include = Service Token → `wrangler-dev` のポリシーを足す
+   Include = Service Token → 1. で作ったトークンのポリシーを足す
 
 **このトークンは本番の `/api/*` にも到達できる**（Worker 側は JWT の `aud` しか見ないので、
 人間のログインと区別しない）。手元から出さないこと。
 
-`cloudflared access login` を使う経路もあるが、wrangler は非対話と判断するとその経路に入らない。
-Service Token なら対話・非対話を問わない。
-
-| コマンド                   | 内容                               |
-| -------------------------- | ---------------------------------- |
-| `npm run dev:roji`         | 開発サーバ（roji 経由）            |
-| `npm run dev`              | 開発サーバ（roji なし）            |
-| `npm run build`            | 画面と Worker を `web/dist` に出力 |
-| `npm run test`             | Vitest（workerd 上で実行）         |
-| `npm run test:e2e`         | Playwright（キーバインドの確認）   |
-| `npm run typecheck`        | `tsc` + `vue-tsc`                  |
-| `npm run lint`             | ESLint + Prettier                  |
-| `npm run db:console "SQL"` | ローカル D1 に SQL を投げる        |
+| コマンド                   | 内容                                                        |
+| -------------------------- | ----------------------------------------------------------- |
+| `npm run dev:roji`         | 開発サーバ（roji 経由）                                     |
+| `npm run dev`              | 開発サーバ（roji なし）                                     |
+| `npm run build`            | 画面と Worker を `.cloudflare/output` に出力                |
+| `npm run preview`          | ビルドした出力を手元で配る（Service Worker の確認用）       |
+| `npm run test`             | Vitest（workerd 上で実行）                                  |
+| `npm run test:e2e`         | Playwright（キーバインドの確認）                            |
+| `npm run typecheck`        | `cf workers types`（Env の型を作る） + `tsc` + `vue-tsc`    |
+| `npm run lint`             | ESLint + Prettier                                           |
+| `npm run db:console "SQL"` | ローカル D1 に SQL を投げる（開発サーバを一度起動してから） |
 
 ### CI とセキュリティ
 
@@ -137,48 +149,53 @@ Service Token なら対話・非対話を問わない。
 押すと Cloudflare が次を代わりにやる。
 
 - このリポジトリを自分の GitHub アカウントへクローンする
-- `wrangler.jsonc` を読んで D1（`ratatoskr`）を用意し、`database_id` をクローン先の設定に書き戻す
-- `package.json` の `build` と `deploy` を拾って設定画面に埋め、そのまま実行する。
-  `npm run deploy` はマイグレーションを当ててから上げるので、空のデータベースに新しいコードが向かわない
-- `.dev.vars.example` に並んでいる名前を尋ねる
+- `npx cf build` と `npx cf deploy --prebuilt` を設定画面に埋め、そのまま実行する
+  （`package.json` の `build` や `deploy` は使わない）
+- 初回のデプロイで D1（`ratatoskr`）を作る。以降のビルドは同じ D1 を使う
+
+スキーマは、Worker が最初の要求か 5 分毎の cron で自分で当てる（`src/db/migrate.ts`）。
+ボタンはデプロイの前にマイグレーションを挟めないので、この形にしてある。
 
 **Access の値はこの時点では埋められない。** `ACCESS_TEAM_DOMAIN` と `ACCESS_AUD` は
-アプリを作ってから決まる値なので、空のまま進めてよい（その間 `/api/*` は全て 401 を返し、
+アプリを作ってから決まる値なので、空のまま上がる（その間 `/api/*` は全て 401 を返し、
 画面は開くが記事は出ない）。デプロイが終わったら下の「Access を掛ける」に進む。
 
-**入れ直す先は Worker の設定ではなく、ビルドの設定。** `npm run deploy` はデプロイのたびに
-この 2 つを設定ごと渡し直す（Worker を消しても 1 コマンドで戻せるようにするため）。
-Worker 側にだけ入れても、次のビルドで空に戻る。
+**入れる先は Worker の設定ではなく、ビルドの設定。** ビルドのたびに `cloudflare.config.ts` が
+ビルドの環境変数から値を読み直して渡す。Worker 側にだけ入れても、次のビルドで空に戻る。
 **Settings → Build → Build Variables and Secrets** に 2 つを入れてから、もう一度ビルドを回す。
 
 以降は自分のアカウントのクローンが正本になる。この本家を追いかけたければ、
 そちらへ upstream として繋いで取り込む。
 
-**パッケージマネージャを pnpm から npm へ移す前（2026 年 12 月まで）にボタンで入れた場合**は、
-ビルドの設定に `pnpm` のコマンドが残っている。upstream を取り込むと `pnpm-lock.yaml` が消えるので、
-取り込む前に **Settings → Build** で次のように書き換える。
+**cf へ移る前（2026 年 12 月まで）にボタンで入れた場合**は、upstream を取り込む前に
+**Settings → Build** を次のように書き換える。取り込むと `wrangler.jsonc` が消え、そこに
+書き戻されていた D1 の ID も消える。ID を渡し直さないと、次のビルドが空の D1 を新しく作る。
 
-| 項目           | 書き換え後       |
-| -------------- | ---------------- |
-| Build command  | `npm run build`  |
-| Deploy command | `npm run deploy` |
+| 項目                        | 書き換え後                                                            |
+| --------------------------- | --------------------------------------------------------------------- |
+| Build command               | `npx cf build`                                                        |
+| Deploy command              | `npx cf deploy --prebuilt`                                            |
+| Build Variables and Secrets | `D1_DATABASE_ID` に、クローンの `wrangler.jsonc` にある `database_id` |
+
+pnpm から npm へ移す前に入れた場合も、上の書き換えで足りる。
 
 ### 手元から入れる
 
 作者はこちらで運用している。**アカウント固有の値を追跡させない**のがこの経路の要で、
-`database_id` も Access の値も git 管理外の `.prod.vars` にだけ置く。
+D1 の ID も Access の値も git 管理外の `.prod.vars` にだけ置く。
 
 #### 1. D1 を作る
 
 ```bash
-npx wrangler d1 create ratatoskr
+npx cf auth login
+npx cf d1 create --name ratatoskr
 ```
 
-出力された id を、git 管理外の `.prod.vars` に置く。**アカウント固有の値はこのファイルにだけ書く。**
+出力された ID を、git 管理外の `.prod.vars` に置く。**アカウント固有の値はこのファイルにだけ書く。**
 
 ```bash
 cat > .prod.vars <<'EOF'
-D1_DATABASE_ID=<wrangler d1 create の出力の id>
+D1_DATABASE_ID=<cf d1 create の出力の ID>
 
 # Access の値。この時点ではまだ分からないので空でよい（下の「Access を掛ける」で入れる）
 ACCESS_TEAM_DOMAIN=
@@ -186,13 +203,11 @@ ACCESS_AUD=
 EOF
 ```
 
-`npm run deploy` は毎回ここから `wrangler.deploy.json`（git 管理外）を組み立てる。
-`wrangler.jsonc` に `database_id` と Access の 2 つを差し込んだものだ。画面と Worker は
-この設定からビルドし、上げるときはビルドが書き出す `web/dist/worker/wrangler.json` を使う。
+`npm run deploy` は `cloudflare.config.ts` を `deploy` の mode で評価する。この mode だけが
+`.prod.vars` を読み、D1 の ID と Access の 2 つを設定へ差し込む（開発サーバとテストには入らない）。
 
-- アカウント固有の値を設定ファイルに書かないのは、公開リポジトリに残さないため。
-  `database_id` はデプロイ時に必須で、データベース名だけでは解決されない
-- Access の 2 つを secret ではなく `vars` に置いてあるのは、**デプロイのたびに必ず渡すから**。
+- アカウント固有の値を設定ファイルに書かないのは、公開リポジトリに残さないため
+- Access の 2 つを secret ではなく vars に置いてあるのは、**デプロイのたびに必ず渡すから**。
   secret は「渡さなければ前の版から引き継ぐ」仕組みなので、Worker がまだ無い初回デプロイでは
   引き継ぎ元が無くて止まる。毎回渡すなら secret の利点（消えない）は得られず、初回が詰む欠点だけが残る
 - おかげで、**Worker を作り直しても `.prod.vars` さえあれば 1 コマンドで元に戻る**
@@ -200,14 +215,14 @@ EOF
 #### 2. 一度デプロイして URL を確定させる
 
 ```bash
-npm run deploy   # 設定を生成 → 画面と Worker をビルド → migrations を当てる → 上げる
+npm run deploy   # 画面と Worker をビルド → 上げる
 ```
 
-マイグレーションはデプロイに含めてある。当て直すだけなら `npm run db:migrate:remote` を単体で回せる。
+`npm run deploy` は `--no-provision` を付けて上げる。`.prod.vars` の ID を書き忘れたときに、
+空の D1 を新しく作って向き先を変えないため（その場合は設定の評価で止まる）。
 
-D1 を指すコマンドは、データベース名ではなく**バインディング名 `DB`** で揃えてある
-（`wrangler.jsonc` の `d1_databases[].binding`）。ボタン経由のクローンでは
-データベース名が変わり得るが、バインディングはリポジトリ側が決めるので変わらない。
+スキーマは、Worker が最初の要求か 5 分毎の cron で自分で当てる（`src/db/migrate.ts`）。
+マイグレーションのコマンドは無い。当てた記録は wrangler と同じ `d1_migrations` に残る。
 
 `https://ratatoskr.<subdomain>.workers.dev` が入口になる。この時点では **まだ誰でも開ける**が、
 Access の値が空なので `/api/*` は全て 401 になり、記事は出ない。
@@ -293,7 +308,7 @@ Cloudflare に置いてあるドメインが要る。
 # 200 で {"ok":true} が読めるなら、まだ誰でも中身に触れる状態
 curl -sS -o /dev/null -w '%{http_code}\n' https://<ホスト名>/api/health
 
-npx wrangler tail   # cron の実行ログ（crawl / purge）を眺める
+npx cf observability tail --worker ratatoskr   # cron の実行ログ（crawl / purge）を眺める
 ```
 
 `/api/health` はアプリ側では認証を通していない（Access の設定を壊したときに切り分けられるように）。
@@ -305,7 +320,8 @@ npx wrangler tail   # cron の実行ログ（crawl / purge）を眺める
 
 ### 定期実行
 
-`wrangler.jsonc` の `triggers.crons` に 2 つ登録してある。デプロイと同時に有効になる。
+`cloudflare.config.ts` の `triggers` に 2 つ登録してある。デプロイと同時に有効になる
+（デプロイの出力の `schedule:` の行で確かめられる）。
 
 | cron          | 仕事                                        |
 | ------------- | ------------------------------------------- |
@@ -332,20 +348,22 @@ Access のアプリケーションは Worker とは別に残るので、作り�
 **失うと取り返しがつかないのは「購読リスト・既読位置・ピン」の 3 つだけ**で、記事本文はフィードから入り直す。
 この前提で、次の 3 段を用意する。
 
-| 手段                               | 守れる範囲                                          | 復旧の粒度                 |
-| ---------------------------------- | --------------------------------------------------- | -------------------------- |
-| D1 Time Travel                     | 直近 30 日（Workers 無料プランは 7 日）の任意の時点 | データベース全体           |
-| `wrangler d1 export` の SQL ダンプ | 取った時点                                          | データベース全体           |
-| OPML の書き出し                    | 購読リストのみ                                      | 購読の URL・名前・フォルダ |
+| 手段                               | 守れる範囲                                          | 復旧の粒度       |
+| ---------------------------------- | --------------------------------------------------- | ---------------- |
+| D1 Time Travel                     | 直近 30 日（Workers 無料プランは 7 日）の任意の時点 | データベース全体 |
+| `wrangler d1 export` の SQL ダンプ | 取った時点                                          | データベース全体 |
+
+下のコマンドの `<ID>` は `.prod.vars` の `D1_DATABASE_ID`（cf の D1 のコマンドは ID しか受け付けない）。
+| OPML の書き出し | 購読リストのみ | 購読の URL・名前・フォルダ |
 
 ### 事故ってから 30 日以内なら Time Travel
 
 D1 は自動で履歴を持っている。バックアップを取っていなくても、時点を指定して戻せる。
 
 ```bash
-npx wrangler d1 time-travel info DB                     # いまのブックマーク
-npx wrangler d1 time-travel info DB --timestamp=<ISO8601>
-npx wrangler d1 time-travel restore DB --timestamp=<ISO8601>
+npx cf d1 time-travel get-bookmark <ID>                        # いまのブックマーク
+npx cf d1 time-travel restore <ID> --timestamp <ISO8601> --dry-run  # 戻す先を確かめる
+npx cf d1 time-travel restore <ID> --timestamp <ISO8601>
 ```
 
 **restore は上書き**なので、戻す前に下のダンプを取っておく（戻した後に「やっぱり戻す前が良かった」が効かなくなる）。
@@ -353,8 +371,12 @@ npx wrangler d1 time-travel restore DB --timestamp=<ISO8601>
 ### 手元に置く定期ダンプ
 
 ```bash
-npx wrangler d1 export DB --remote --output "backup-$(date +%Y%m%d).sql"
+npx wrangler d1 export ratatoskr --remote --output "backup-$(date +%Y%m%d).sql"
 ```
+
+cf 1.1 には D1 を SQL に書き出すコマンドが無いので、ここだけ wrangler を `npx` で呼ぶ
+（依存には入れていない。ログインは cf とは別に `npx wrangler login` が要る）。
+データベース名で指すので、ボタンで入れて名前が変わった場合はその名前にする。
 
 30 日を超えて遡りたいとき（うっかり大量の購読を解除した、など）はこれしかない。月 1 回も取れば足りる。
 `--no-data` を付ければスキーマだけ、`--no-schema` なら中身だけ取れる。
