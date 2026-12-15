@@ -6,7 +6,7 @@ import { defineConfig, devices } from '@playwright/test';
  *
  * 開発サーバも preview も、vite の中で Worker が動く（@cloudflare/vite-plugin）。
  * RATATOSKR_E2E で Workers AI のリモート接続を止める。繋ぎに行くだけで Cloudflare の
- * ログインが要り、CI では起動できない（web/vite.config.ts）。webServer は
+ * ログインが要り、CI では起動できない（vite.config.ts）。webServer は
  * この process.env を引き継ぐ
  */
 process.env.RATATOSKR_E2E ??= '1';
@@ -49,7 +49,9 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: 'npm run dev -w web',
+      // cf dev ではなく vite を直接起動する。cf dev は vite を別のプロセスグループで起動するので、
+      // テストが終わっても vite が残り、Playwright が終了しない（kan/fushihara.net#69）
+      command: 'npm run dev',
       url: 'http://localhost:5173',
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
@@ -57,7 +59,7 @@ export default defineConfig({
     {
       // 組み直してから配る。古い dist に当てると、直したはずの Service Worker が
       // 試されないまま緑になる
-      command: 'npm run build && npm run preview -w web -- --port 4173 --strictPort',
+      command: 'npm run build && npm run preview -- --port 4173 --strictPort',
       url: 'http://localhost:4173',
       reuseExistingServer: false,
       timeout: 120_000,

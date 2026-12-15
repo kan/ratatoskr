@@ -14,7 +14,7 @@ import { resolveTheme, THEME_COLOR, type Theme } from './theme';
  * 文字列の一致では見ずに**実際に走らせて突き合わせる**。綴りや整形を変えただけで
  * 落ちるテストは、直すべきものが無いのに赤くなり、しかも中身が間違っていても通る。
  */
-const html = readFileSync(fileURLToPath(new URL('../../index.html', import.meta.url)), 'utf-8');
+const html = readFileSync(fileURLToPath(new URL('../../../index.html', import.meta.url)), 'utf-8');
 
 interface Applied {
   theme: string | undefined;

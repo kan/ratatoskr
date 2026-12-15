@@ -2,8 +2,9 @@ import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import worker from './index';
-import { RETENTION_CRON } from './cron';
-import wranglerConfig from '../wrangler.jsonc?raw';
+import { CRAWL_CRON, RETENTION_CRON } from './cron';
+import config from '../cloudflare.config.ts?raw';
+import packageJson from '../package.json?raw';
 import { getEntryRows, seedEntry, seedFeed, setReadSeq } from './test/seed';
 
 /**
@@ -46,25 +47,27 @@ describe('scheduled', () => {
     const feedId = await seedExpired();
 
     // 5 分毎に掃除まで走ると、記事が入るまでの時間にただ積み上がる
-    await runScheduled('*/5 * * * *');
+    await runScheduled(CRAWL_CRON);
 
     expect(await getEntryRows(env.DB, feedId)).toHaveLength(1);
   });
-
-  it('掃除の cron が wrangler.jsonc に登録されている', () => {
-    // **文字列が食い違うと掃除は一度も走らない。** しかも何も起きないだけなので、
-    // 動かしていて気付ける類の壊れ方ではない
-    const crons = cronsOf(wranglerConfig);
-    expect(crons).toContain(RETENTION_CRON);
+  it.each([
+    ['取得', CRAWL_CRON],
+    ['掃除', RETENTION_CRON],
+  ])('%sの cron が cloudflare.config.ts に登録されている', (_, cron) => {
+    // **文字列が食い違うとその仕事は一度も走らない。** しかも何も起きないだけなので、
+    // 動かしていて気付ける類の壊れ方ではない。設定は Node の API を読むので workerd では
+    // 評価できず、文字列として探す
+    expect(config).toContain(`triggers.scheduled({ schedule: '${cron}' })`);
   });
 });
 
-/** wrangler.jsonc の triggers.crons を読む。行頭コメント（// …）だけを落とせば JSON */
-function cronsOf(source: string): string[] {
-  const json = source
-    .split('\n')
-    .filter((line) => !line.trimStart().startsWith('//'))
-    .join('\n');
-  const config = JSON.parse(json) as { triggers?: { crons?: string[] } };
-  return config.triggers?.crons ?? [];
-}
+describe('ローカルの D1', () => {
+  it('npm run db:console が開発サーバと同じ D1 を開く', () => {
+    // ローカルの D1 のファイルは ID から決まる。食い違うと db:console だけが空の別 DB を開く
+    const id = /const LOCAL_DATABASE_ID = '([^']+)'/.exec(config)?.[1];
+    expect(id).toBeDefined();
+    const scripts = (JSON.parse(packageJson) as { scripts: Record<string, string> }).scripts;
+    expect(scripts['db:console']).toContain(` ${id} `);
+  });
+});

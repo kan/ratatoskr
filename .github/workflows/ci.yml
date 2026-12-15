@@ -31,7 +31,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
-      # Cloudflare の資格情報も .dev.vars も要らない。理由は vitest.config.ts のコメント
+      # Cloudflare の資格情報は要らない。理由は vitest.config.ts のコメント
       - run: npm test
 
   e2e:

@@ -147,7 +147,7 @@ export async function glossaryOf(bodyHtml: string | null): Promise<string> {
   return fragments.join(' / ').slice(0, MAX_GLOSSARY_CHARS);
 }
 
-// 清書のモデルは wrangler types の型定義にまだ無い。入出力の形は同じ系列の
+// 清書のモデルは Workers の型定義（cf workers types）にまだ無い。入出力の形は同じ系列の
 // deepseek-v4-flash と同じ（OpenAI 互換の chat completions）
 declare global {
   interface AiModels {

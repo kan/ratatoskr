@@ -1,8 +1,7 @@
 node_modules/
-web/dist/
+.cloudflare/
 .wrangler/
 package-lock.json
-worker-configuration.d.ts
 
 # テストのフィクスチャは取ってきたものそのまま。整形すると再現性が失われる
 src/crawler/__fixtures__/
@@ -11,4 +10,3 @@ src/crawler/__fixtures__/
 docs/
 migrations/
 CLAUDE.md
-wrangler.jsonc

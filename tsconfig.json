@@ -4,7 +4,8 @@
     "lib": ["ES2022"],
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "types": ["./worker-configuration.d.ts", "@cloudflare/vitest-plugin/types"],
+    // Env の型は cf workers types が cloudflare.config.ts から作る（npm run typecheck の最初の段）
+    "types": ["./.cloudflare/types/index.d.ts", "@cloudflare/vitest-plugin/types"],
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
@@ -16,5 +17,5 @@
     "resolveJsonModule": true,
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "shared/**/*.ts", "vitest.config.ts"]
+  "include": ["src/**/*.ts", "shared/**/*.ts", "vitest.config.ts", "cloudflare.config.ts"]
 }

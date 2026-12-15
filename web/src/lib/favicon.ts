@@ -6,7 +6,7 @@
  * 薄いグレーに落とした版（favicon-muted）にする。明るいテーマでも暗いテーマでも
  * 沈んで見える色にしてあるので、「読むものが残っているか」だけが一目で分かる。
  *
- * 差し替える先は `web/index.html` の `<link rel="icon">`（SVG と PNG の 2 本。
+ * 差し替える先は `index.html` の `<link rel="icon">`（SVG と PNG の 2 本。
  * Safari は SVG の favicon を当てにできない）。**index.html 側と同じ規則を
  * ここが持つ**ので、片方だけ増やすと差し替え漏れになる。
  *

@@ -6,7 +6,7 @@
  * DOM にも WebWorker の API にも触らない（だから両方から import できるし、
  * 素の vitest で分岐だけを試せる）。
  *
- * sw.ts は別のビルドで組み立てる（web/vite.sw.config.ts）。名前や分岐をあちらに
+ * sw.ts は別のビルドで組み立てる（vite.config.ts の serviceWorker）。名前や分岐をあちらに
  * 直接書くと、先読みが使うキャッシュ名とずれても誰も気付けない。
  */
 
@@ -98,7 +98,7 @@ export function routeFor(facts: RequestFacts): SwRoute {
   }
 
   // **ナビゲーション判定より先に見る。** `<a href="/api/opml">` を踏むのは
-  // ナビゲーション要求なので（wrangler.jsonc の run_worker_first と同じ話）、
+  // ナビゲーション要求なので（cloudflare.config.ts の runWorkerFirst と同じ話）、
   // 順番を逆にすると書き出した OPML がアプリシェルとして控えられ、
   // 次のオフライン起動で画面の代わりに OPML が出る
   if (url.pathname.startsWith('/api/')) {

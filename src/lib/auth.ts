@@ -12,8 +12,8 @@ export interface AuthEnv {
   ACCESS_TEAM_DOMAIN: string;
   ACCESS_AUD: string;
   /**
-   * ローカル開発用のバイパス。開発サーバにだけ渡す（web/vite.config.ts）。
-   * wrangler.jsonc の vars に載せていないので、デプロイには含まれない。
+   * ローカル開発用のバイパス。開発サーバにだけ渡す（vite.config.ts）。
+   * cloudflare.config.ts に載せていないので、デプロイには含まれない。
    * 万一本番に紛れ込んでも効かないよう、localhost からの要求にしか適用しない
    */
   ACCESS_DEV_BYPASS?: string;

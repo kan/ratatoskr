@@ -6,7 +6,7 @@ import prettier from 'eslint-config-prettier';
 import globals from 'globals';
 
 export default defineConfig([
-  globalIgnores(['node_modules/**', 'web/dist/**', '.wrangler/**', 'worker-configuration.d.ts']),
+  globalIgnores(['node_modules/**', '.cloudflare/**', '.wrangler/**']),
   js.configs.recommended,
   tseslint.configs.recommended,
   pluginVue.configs['flat/recommended'],

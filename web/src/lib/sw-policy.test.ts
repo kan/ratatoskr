@@ -38,8 +38,8 @@ describe('routeFor', () => {
   });
 
   it('リンクから開く API をアプリシェルと取り違えない', () => {
-    // `<a href="/api/opml">` はナビゲーション要求で届く（wrangler.jsonc の
-    // run_worker_first と同じ話）。シェル扱いにすると、書き出した OPML が
+    // `<a href="/api/opml">` はナビゲーション要求で届く（cloudflare.config.ts の
+    // runWorkerFirst と同じ話）。シェル扱いにすると、書き出した OPML が
     // index.html の代わりに控えられ、次のオフライン起動で画面が出なくなる
     expect(
       routeFor(facts({ url: `${ORIGIN}/api/opml`, mode: 'navigate', destination: 'document' })),

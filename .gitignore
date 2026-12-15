@@ -1,12 +1,15 @@
 node_modules/
-web/dist/
+# ビルドの出力、Env の型、ローカルの D1（cf と @cloudflare/vite-plugin が作る）
+.cloudflare/
+# wrangler で動かしていた頃のローカルの D1 と設定（issue #62 より前）。
+# wrangler.deploy.json は本番の D1 の ID と Access の値を含む生成物で、古い作業ツリーに残っている
 .wrangler/
 .dev.vars
-# wrangler CLI 自身に渡す環境変数（Access の Service Token）。Worker の変数ではない
-.env
-# 本番の設定に差し込むアカウント固有の値（D1_DATABASE_ID）と、それを差し込んだ生成物
-.prod.vars
 wrangler.deploy.json
+# 開発サーバ自身に渡す環境変数（Access の Service Token）。Worker の変数ではない
+.env
+# 本番に渡すアカウント固有の値（D1_DATABASE_ID など。cloudflare.config.ts が読む）
+.prod.vars
 *.log
 .DS_Store
 
