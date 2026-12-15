@@ -1,6 +1,7 @@
 import { handleApi } from './api/router';
 import { crawl } from './crawler';
 import { RETENTION_CRON } from './cron';
+import { ensureMigrated } from './db/migrate';
 import { ingestMail } from './mail/ingest';
 import { transcribePending } from './crawler/transcribe';
 import { AiMeter, meterEnv } from './lib/ai-usage';
@@ -24,7 +25,7 @@ export default {
     const { pathname } = new URL(request.url);
 
     // /api/* は Worker が処理し、それ以外は Static Assets に委ねる。
-    // wrangler.jsonc の not_found_handling: single-page-application により、
+    // cloudflare.config.ts の notFoundHandling: single-page-application により、
     // 未知のパスは index.html にフォールバックする
     if (pathname === '/api' || pathname.startsWith('/api/')) {
       // 購読の追加と手動更新は、取り込みと同じく翻訳・要約カードで AI を使う
@@ -40,6 +41,7 @@ export default {
   },
 
   async scheduled(event, env, _ctx): Promise<void> {
+    await ensureMigrated(env.DB);
     // 例外は握りつぶさず投げ直す。cron の失敗として観測できるようにするため
     if (event.cron === RETENTION_CRON) {
       const summary = await purgeExpiredEntries(env);
@@ -67,6 +69,7 @@ export default {
   // メールマガジンの取り込み（issue #41）。Cloudflare Email Routing でこの Worker に
   // 回したメールが届く
   async email(message, env, ctx): Promise<void> {
+    await ensureMigrated(env.DB);
     const meter = new AiMeter();
     try {
       const outcome = await ingestMail(

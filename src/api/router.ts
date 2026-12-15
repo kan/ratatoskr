@@ -1,4 +1,5 @@
 import { authenticate } from '../lib/auth';
+import { ensureMigrated } from '../db/migrate';
 import { aiUsage } from './ai-usage';
 import { jsonError, toErrorResponse } from '../lib/errors';
 import { bootstrap } from './bootstrap';
@@ -95,6 +96,10 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
     }
     if (!PUBLIC_ROUTES.has(matched.route)) {
       await authenticate(request, env);
+      // スキーマを先にそろえる（src/db/migrate.ts）。認証の後に置くのは、認証を通らない要求で
+      // D1 に書かせないため。health は D1 の疎通そのものを返すので、ここを通さない
+      // （当てるのに失敗すると health まで素の 500 になり、切り分けに使えなくなる）
+      await ensureMigrated(env.DB);
     }
     return await matched.handler(request, env, matched.id);
   } catch (err) {
