@@ -23,19 +23,19 @@
     "test:e2e": "playwright test"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.10.3",
+    "@cloudflare/vitest-plugin": "^1.11.3",
     "@eslint/js": "^10.0.1",
-    "@playwright/test": "^1.65.1",
-    "@types/node": "^26.6.11",
-    "eslint": "^10.16.0",
-    "eslint-config-prettier": "^10.1.9",
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-vue": "^10.12.1",
     "globals": "^17.14.0",
     "prettier": "^3.10.1",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.74.0",
+    "typescript-eslint": "^8.75.0",
     "vitest": "^5.1.2",
-    "wrangler": "^4.171.0"
+    "wrangler": "^4.173.1"
   },
   "dependencies": {
     "fast-xml-parser": "^5.12.1",
