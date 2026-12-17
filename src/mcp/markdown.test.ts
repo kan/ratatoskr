@@ -29,6 +29,12 @@ describe('htmlToMarkdown', () => {
     expect(markdown).toBe('| 日付 | 会場 |\n| --- | --- |\n| 12/14 | 幕張 メッセ |');
   });
 
+  it('セルの中の | と \\ を逃がし、セルが割れないようにする', async () => {
+    // \ を逃がさないと、元の文字 \| が \\| になり、| がセルの区切りとして読まれる
+    const { markdown } = await htmlToMarkdown('<table><tr><td>a|b</td><td>c\\|d</td></tr></table>');
+    expect(markdown).toBe('| a\\|b | c\\\\\\|d |\n| --- | --- |');
+  });
+
   it('実体参照を戻し、空白を畳む', async () => {
     const { markdown } = await htmlToMarkdown('<p>A &amp; B\n   &lt;C&gt;</p>');
     expect(markdown).toBe('A & B <C>');

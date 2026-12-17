@@ -274,8 +274,9 @@ export async function htmlToMarkdown(html: string): Promise<MarkdownResult> {
               start = out.length;
             },
             () => {
-              // セルの中の段落や改行は表を壊すので、1 行に畳む
-              const cell = oneLine(out.slice(start)).replace(/\|/gu, '\\|');
+              // セルの中の段落や改行は表を壊すので、1 行に畳む。| だけでなく \ も逃がす。
+              // \ を残すと、元の \| が \\| になり、| がセルの区切りとして読まれる
+              const cell = oneLine(out.slice(start)).replace(/[\\|]/gu, '\\$&');
               out = `${out.slice(0, start)} ${cell} |`;
               if (table !== null) table.cells += 1;
             },
