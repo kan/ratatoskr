@@ -31,9 +31,10 @@ const LOCAL_DATABASE_ID = '00000000-0000-4000-8000-000000000000';
 /**
  * 置かなくても止めない vars。使わなければ空のままで困らない機能の設定だけを入れる。
  * 後から足した機能のために、既存の .prod.vars の書き足しを強いないため
- * （EMAIL_ADDRESS はメールマガジンの取り込み。空ならメールを全て断る。issue #41）
+ * （EMAIL_ADDRESS はメールマガジンの取り込み。空ならメールを全て断る。issue #41。
+ * MCP_TOKEN_SHA256 は記事を読み取る MCP サーバのトークン。空なら /mcp は全て 401。issue #59）
  */
-const OPTIONAL_VARS = new Set(['EMAIL_ADDRESS']);
+const OPTIONAL_VARS = new Set(['EMAIL_ADDRESS', 'MCP_TOKEN_SHA256']);
 
 export default defineConfig(({ mode }) => {
   const deploy = mode === 'deploy';
@@ -99,8 +100,8 @@ export default defineConfig(({ mode }) => {
         // /api/* は必ず Worker に渡す。single-page-application は「ナビゲーション要求
         // （Sec-Fetch-Mode: navigate）でアセットに一致しないもの」を Worker より先に
         // index.html へ倒す。これを指定しないと、リンクを踏んで開く経路（OPML の書き出し）
-        // だけ API が index.html を返す
-        runWorkerFirst: ['/api/*'],
+        // だけ API が index.html を返す。MCP の入口（/mcp）も同じ理由で必ず Worker に渡す
+        runWorkerFirst: ['/api/*', '/mcp'],
       },
       // **src/cron.ts の CRAWL_CRON と RETENTION_CRON と同じ文字列にすること**（どちらの仕事かは
       // event.cron で振り分ける）。ずれていないことは src/index.test.ts で見ている。
@@ -115,6 +116,9 @@ export default defineConfig(({ mode }) => {
         ACCESS_TEAM_DOMAIN: text('ACCESS_TEAM_DOMAIN'),
         ACCESS_AUD: text('ACCESS_AUD'),
         EMAIL_ADDRESS: text('EMAIL_ADDRESS'),
+        // 記事を読み取る MCP サーバの Bearer トークンの SHA-256（16 進）。平文は置かない
+        // （ダッシュボードやビルドの設定に vars の値が見えるため。src/mcp/server.ts）
+        MCP_TOKEN_SHA256: text('MCP_TOKEN_SHA256'),
         // **ID が無いとき（ボタンの初回）は名前も渡さない。** 名前を渡すと、cf はアカウントに
         // 同じ名前の D1 があればそれに繋ぐ（同じアカウントでボタンを押したら本番の D1 に
         // 繋がった。issue #62）。何も渡さなければ初回のデプロイで `<Worker 名>-db` が作られ、

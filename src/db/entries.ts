@@ -67,9 +67,12 @@ function toAudio(row: EntryRow, url: string): EntryAudio {
 
 // 全文が取れていればそちらを body として返す。フィードが配信した本文（e.body）は
 // 残したままにしてあるので、クライアントからはどちらが入っているか見えない（M7）。
-// full_body の '' は「取りに行ったが採らなかった」印なので、本文としては使わない
+// full_body の '' は「取りに行ったが採らなかった」印なので、本文としては使わない。
+// **本文を読む文は全てこの式を使う**（画面・翻訳・要約カード・MCP で同じ本文を見るため）
+export const BODY_EXPR = `COALESCE(NULLIF(e.full_body, ''), e.body)`;
+
 const ENTRY_COLUMNS = `e.id, e.feed_id, e.url, e.title, e.author,
-         COALESCE(NULLIF(e.full_body, ''), e.body) AS body,
+         ${BODY_EXPR} AS body,
          e.published_at, e.stored_at,
          NULLIF(e.translated_title, '') AS translated_title,
          NULLIF(e.translated_body, '') AS translated_body,
@@ -473,7 +476,7 @@ export async function selectUntranslated(
   if (limit <= 0) return [];
   const { results } = await db
     .prepare(
-      `SELECT e.id, e.url, e.title, COALESCE(NULLIF(e.full_body, ''), e.body) AS body
+      `SELECT e.id, e.url, e.title, ${BODY_EXPR} AS body
          FROM entries e
          JOIN feeds f ON f.id = e.feed_id
          ${UNREAD_JOIN}
@@ -546,7 +549,7 @@ export async function selectUndigested(
   if (limit <= 0) return [];
   const { results } = await db
     .prepare(
-      `SELECT e.id, e.title, COALESCE(NULLIF(e.full_body, ''), e.body) AS body
+      `SELECT e.id, e.title, ${BODY_EXPR} AS body
          FROM entries e
          JOIN feeds f ON f.id = e.feed_id
          ${UNREAD_JOIN}

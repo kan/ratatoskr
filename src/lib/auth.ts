@@ -74,9 +74,10 @@ export async function authenticate(
 
 /**
  * バイパスの条件は「フラグが立っている」ことと「localhost 宛の要求である」ことの
- * 両方。本番のホスト名で来た要求はフラグの状態に関わらず必ず検証する
+ * 両方。本番のホスト名で来た要求はフラグの状態に関わらず必ず検証する。
+ * MCP の Bearer トークンの検証（src/mcp/server.ts）も同じ条件で飛ばす
  */
-function isDevBypass(request: Request, env: AuthEnv): boolean {
+export function isDevBypass(request: Request, env: Pick<AuthEnv, 'ACCESS_DEV_BYPASS'>): boolean {
   if (env.ACCESS_DEV_BYPASS !== 'true') return false;
   const { hostname } = new URL(request.url);
   return LOCAL_HOSTS.has(hostname);

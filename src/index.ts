@@ -3,6 +3,7 @@ import { crawl } from './crawler';
 import { RETENTION_CRON } from './cron';
 import { ensureMigrated } from './db/migrate';
 import { ingestMail } from './mail/ingest';
+import { handleMcp, MCP_PATH } from './mcp/server';
 import { transcribePending } from './crawler/transcribe';
 import { AiMeter, meterEnv } from './lib/ai-usage';
 import { errorMessage } from './lib/errors';
@@ -37,6 +38,8 @@ export default {
         ctx.waitUntil(flushUsage(meter, env));
       }
     }
+    // 記事を読み取る MCP サーバ（issue #59）。Access ではなく Bearer トークンで守る
+    if (pathname === MCP_PATH) return handleMcp(request, env);
     return env.ASSETS.fetch(request);
   },
 

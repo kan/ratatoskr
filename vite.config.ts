@@ -45,7 +45,8 @@ function apiHostToLocalhost(): Plugin {
       server.middlewares.use((req, _res, next) => {
         // ポートは付けない。Worker はホスト名しか見ず、5173 が埋まって vite が逃げたときに
         // 設定のポートを書くと食い違う
-        if (req.url?.startsWith('/api/')) req.headers.host = 'localhost';
+        // MCP（/mcp）も同じバイパスを使う（src/mcp/server.ts）
+        if (req.url?.startsWith('/api/') || req.url === '/mcp') req.headers.host = 'localhost';
         next();
       });
     },

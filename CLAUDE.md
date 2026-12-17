@@ -25,7 +25,7 @@
 | クライアント永続化 | IndexedDB (`idb`) |
 | XML パース | `fast-xml-parser` |
 | HTML サニタイズ | Workers 組み込みの `HTMLRewriter` |
-| 認証 | Cloudflare Access (Zero Trust) |
+| 認証 | Cloudflare Access (Zero Trust)。MCP の入口（`/mcp`）だけは Bearer トークン |
 | テスト | Vitest + `@cloudflare/vitest-plugin`、E2E は Playwright |
 | パッケージマネージャ | npm（単一パッケージ。workspaces は使わない） |
 
@@ -46,6 +46,7 @@
 │   ├── api/            # API ハンドラ。1 エンドポイント 1 ファイル
 │   ├── crawler/        # フィード取得・パース・サニタイズ・保存
 │   ├── db/             # D1 クエリ。SQL はここに閉じ込める（migrate.ts はスキーマの適用）
+│   ├── mcp/            # 記事を読み取る MCP サーバ（/mcp。Access ではなく Bearer トークンで守る）
 │   └── lib/            # 認証、エラー、共通型
 ├── web/                # Vue アプリ（package.json は持たない。依存はルートにまとめてある）
 │   ├── src/
@@ -103,8 +104,8 @@ Access の検証を飛ばす `ACCESS_DEV_BYPASS` を `cloudflare.config.ts` に�
 ビルドでも渡すと、出力の設定に残ってデプロイされる。バイパスは
 **localhost 宛の要求にしか効かない**ので、デプロイ先に紛れ込んでも認証が
 素通りすることはない（`src/lib/auth.ts`）。roji の URL で開いても効くのは、
-`vite.config.ts` の `apiHostToLocalhost` が `/api` の要求のホスト名を `localhost` に
-書き換えるから。**これを外すか `cloudflare()` より後ろに置くと、roji 経由の `/api` が全て 401 になる。**
+`vite.config.ts` の `apiHostToLocalhost` が `/api` と `/mcp` の要求のホスト名を `localhost` に
+書き換えるから（MCP の Bearer トークンの検証も同じバイパスで飛ばす）。**これを外すか `cloudflare()` より後ろに置くと、roji 経由の `/api` が全て 401 になる。**
 
 **`.dev.vars` は使わない。** vite-plugin 2.x では `.dev.vars` が `bindings.text()` の値を
 打ち消さない（kan/fushihara.net#69）。開発サーバの vars は `cloudflare.config.ts` の mode で決まる。
