@@ -90,7 +90,7 @@ npm run lint               # ESLint + Prettier
 ```bash
 npm install        # esbuild / workerd の postinstall 許可は package.json の allowScripts にコミット済み
 npx cf auth login  # Workers AI はリモートに繋ぐので、開発サーバにもログインが要る（後述）
-cp .env.example .env             # デプロイ後は Workers AI の接続にも要る（後述）
+cp .env.sample .env              # デプロイ後は Workers AI の接続にも要る（後述）
 npm run dev:roji                 # roji が無い環境では npm run dev（後述）
 ```
 

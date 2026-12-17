@@ -125,7 +125,7 @@ function worker(command: 'build' | 'serve', isPreview: boolean) {
 }
 
 export default defineConfig(({ command, mode, isPreview = false }) => {
-  // repo のルートの .env（Access の Service Token。.env.example）を process.env へ読み込む。
+  // repo のルートの .env（Access の Service Token。.env.sample）を process.env へ読み込む。
   // Vite は .env を import.meta.env（VITE_ で始まるもの）にしか読まない。リモートの
   // binding へ繋ぐ処理は process.env を見るので、ここで渡す。
   // 既に環境変数にある値は loadEnv がそちらを優先する

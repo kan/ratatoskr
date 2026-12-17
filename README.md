@@ -57,7 +57,7 @@ Cloudflare Workers (Static Assets) / D1 / Cron Triggers / Workers AI / Vue 3 + T
 ```bash
 npm install
 npx cf auth login                # Workers AI はリモートに繋ぐので、開発サーバにもログインが要る
-cp .env.example .env             # Workers AI の接続に要る（下記。デプロイ後だけ）
+cp .env.sample .env              # Workers AI の接続に要る（下記。デプロイ後だけ）
 npm run dev:roji                 # roji がある環境。無ければ npm run dev
 ```
 
@@ -102,7 +102,7 @@ Workers AI（`env.AI`）はローカル実行されず必ずリモートに繋�
 
 1. Zero Trust → **Access → Service Auth → Service Tokens → Create Service Token**。
    名前は `ratatoskr-dev` など。**Client Secret はこの一度しか表示されない**
-2. `cp .env.example .env` して、出た値を `CLOUDFLARE_ACCESS_CLIENT_ID` と
+2. `cp .env.sample .env` して、出た値を `CLOUDFLARE_ACCESS_CLIENT_ID` と
    `CLOUDFLARE_ACCESS_CLIENT_SECRET` に入れる（`.env` は git 管理外。
    Worker に渡る変数ではなく、開発サーバ自身が使う）
 3. `ratatoskr` の Access アプリに、**Action = Service Auth**、
