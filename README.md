@@ -151,7 +151,8 @@ Workers AI（`env.AI`）はローカル実行されず必ずリモートに繋�
 - このリポジトリを自分の GitHub アカウントへクローンする
 - `npx cf build` と `npx cf deploy --prebuilt` を設定画面に埋め、そのまま実行する
   （`package.json` の `build` や `deploy` は使わない）
-- 初回のデプロイで D1（`ratatoskr`）を作る。以降のビルドは同じ D1 を使う
+- 初回のデプロイで D1（`<Worker 名>-db`。Worker 名が `ratatoskr` なら `ratatoskr-db`）を作る。
+  以降のビルドは同じ D1 を使う
 
 スキーマは、Worker が最初の要求か 5 分毎の cron で自分で当てる（`src/db/migrate.ts`）。
 ボタンはデプロイの前にマイグレーションを挟めないので、この形にしてある。
@@ -376,7 +377,7 @@ npx wrangler d1 export ratatoskr --remote --output "backup-$(date +%Y%m%d).sql"
 
 cf 1.1 には D1 を SQL に書き出すコマンドが無いので、ここだけ wrangler を `npx` で呼ぶ
 （依存には入れていない。ログインは cf とは別に `npx wrangler login` が要る）。
-データベース名で指すので、ボタンで入れて名前が変わった場合はその名前にする。
+データベース名で指すので、ボタンで入れた場合は `<Worker 名>-db` にする。
 
 30 日を超えて遡りたいとき（うっかり大量の購読を解除した、など）はこれしかない。月 1 回も取れば足りる。
 `--no-data` を付ければスキーマだけ、`--no-schema` なら中身だけ取れる。

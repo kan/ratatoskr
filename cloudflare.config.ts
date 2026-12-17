@@ -10,7 +10,7 @@ import { prodVars } from './scripts/prod-vars.mjs';
  * | mode | 使う場面 | D1 の ID | vars の値 |
  * |---|---|---|---|
  * | `deploy` | 手元からのデプロイ（`npm run deploy`） | `.prod.vars` か環境変数（必須） | 同じ所から（必須） |
- * | `production` | Deploy to Cloudflare のボタン、`npm run build` | ビルドの環境変数。無ければ書かない（初回のデプロイで作られる） | ビルドの環境変数（無ければ空） |
+ * | `production` | Deploy to Cloudflare のボタン、`npm run build` | ビルドの環境変数。無ければ名前も ID も書かない（初回のデプロイで `<Worker 名>-db` が作られる） | ビルドの環境変数（無ければ空） |
  * | それ以外 | 開発サーバ（`development`）、テスト（`test`） | ローカル用のダミー | 空 |
  *
  * - **ボタンは `--mode` を付けずに `cf build` を実行する**ので、`production` はボタンのための形にする。
@@ -115,7 +115,14 @@ export default defineConfig(({ mode }) => {
         ACCESS_TEAM_DOMAIN: text('ACCESS_TEAM_DOMAIN'),
         ACCESS_AUD: text('ACCESS_AUD'),
         EMAIL_ADDRESS: text('EMAIL_ADDRESS'),
-        DB: bindings.d1({ name: 'ratatoskr', id: databaseId }),
+        // **ID が無いとき（ボタンの初回）は名前も渡さない。** 名前を渡すと、cf はアカウントに
+        // 同じ名前の D1 があればそれに繋ぐ（同じアカウントでボタンを押したら本番の D1 に
+        // 繋がった。issue #62）。何も渡さなければ初回のデプロイで `<Worker 名>-db` が作られ、
+        // 以降のビルドはこの Worker に繋がった D1 を使う
+        DB:
+          databaseId === undefined
+            ? bindings.d1()
+            : bindings.d1({ name: 'ratatoskr', id: databaseId }),
         // 全文取得のとき、記事ページのどこが本文かを 1 フィードにつき 1 回だけ判定させる
         // （M7。判定結果は feeds.full_text_selector に残し、以降の記事は呼ばずに引く）
         AI: bindings.ai({}),
