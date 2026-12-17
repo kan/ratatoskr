@@ -27,7 +27,7 @@
 | HTML サニタイズ | Workers 組み込みの `HTMLRewriter` |
 | 認証 | Cloudflare Access (Zero Trust) |
 | テスト | Vitest + `@cloudflare/vitest-plugin`、E2E は Playwright |
-| パッケージマネージャ | npm（workspaces） |
+| パッケージマネージャ | npm（単一パッケージ。workspaces は使わない） |
 
 ## ディレクトリ構成
 
@@ -72,7 +72,7 @@ npm run db:console         # ローカル D1 に SQL を投げる（cf d1 raw）
 
 npm run test               # Vitest (Worker + web のユニット)
 npm run test:e2e           # Playwright
-npm run typecheck          # cf workers types + tsc --noEmit + vue-tsc
+npm run typecheck          # cf workers types + tsc（Worker / E2E / sw）+ vue-tsc
 npm run lint               # ESLint + Prettier
 ```
 
@@ -83,7 +83,7 @@ npm run lint               # ESLint + Prettier
 
 ## 開発環境の注意点
 
-M0 の実装で判明した、環境まわりの制約と手順。
+環境まわりの制約と手順。
 
 ### 初回セットアップ（クローン直後）
 
@@ -120,8 +120,9 @@ Node は 24 系。パッケージマネージャは Node に付いてくる npm�
 
 ### 依存バージョンの制約
 
-- **TypeScript は 5.9 に固定している。** vue-tsc 3.3.10 が TS 7 に未対応で、上げると
-  `npm run typecheck` が `ERR_PACKAGE_PATH_NOT_EXPORTED` で落ちる。vue-tsc の対応後に上げる
+- **TypeScript は 5.9 に固定している。** vue-tsc が TS 7 に未対応で、上げると
+  `npm run typecheck` が `ERR_PACKAGE_PATH_NOT_EXPORTED` で落ちる（vue-tsc 3.3.10 で確かめた）。
+  vue-tsc を上げたら、TS 7 で typecheck が通るかを確かめてから上げる
 - Worker のテストは `@cloudflare/vitest-plugin` の `cloudflareTest` プラグインで動かす。
   **旧名の `@cloudflare/vitest-pool-workers` を入れない**（0.23.0 で deprecated になり、
   依存を完全一致で固定したまま更新されない）。`defineWorkersConfig` は旧パッケージの古い API で、このパッケージには無い。
@@ -241,7 +242,7 @@ Node は 24 系。パッケージマネージャは Node に付いてくる npm�
 
 ## Workers 環境の制約
 
-Claude Code が間違えやすい点です。
+Workers は Node やブラウザと実行環境が違う。次の点を前提に書く。
 
 - **`DOMParser` は存在しない。** フィードのパースは `fast-xml-parser` を使うこと
 - **Node.js の API は基本的に使えない。** `fs`、`path`、`Buffer` などを import しない（`nodejs_compat` フラグに依存する実装は避ける）
@@ -305,7 +306,7 @@ Claude Code が間違えやすい点です。
   無駄・実装の深さ）を見る。壊れたコードを綺麗にしても仕方がないので、正しさが先
 - `/code-review` の対象は未 push のコミット範囲（`origin/main..HEAD`）。未コミットの修正が
   あれば作業ツリーも含める
-- `/code-review` は指摘を `ReportFindings` ツールで返そうとするが、**この環境には無い**ので
+- `/code-review` は指摘を `ReportFindings` ツールで返そうとする。このツールが無い環境では
   本文に並べて返ってくる。失敗ではないので、そのまま読めばよい
 - 指摘は鵜呑みにしない。再現を実測で確かめてから直し、誤りだと判断したものは理由を添えて残す
 - 対象はマイルストーン単位の実装。軽微な修正やドキュメントのみの変更では回さなくてよい
