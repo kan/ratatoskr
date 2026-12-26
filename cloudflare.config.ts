@@ -57,6 +57,15 @@ export default defineConfig(({ mode }) => {
           '値がまだ分からない段階なら「名前=」と空で置いてよい（空で上げると /api/* は全て 401 になる）',
       );
     }
+    // 止めはしないが、黙って空で上げない。.prod.vars は git 管理外で PC ごとに中身がずれるので、
+    // 別の PC で足した値をこのデプロイで消していることがある（MCP のトークンが消えて 401 になった）
+    if (deploy && value === undefined) {
+      console.warn(
+        `警告: ${name} の行が .prod.vars にも環境変数にも無いので、空で上げる。` +
+          '本番に値が入っていれば消える。使わないなら .prod.vars に' +
+          `「${name}=」と空で置くと、この警告は出ない`,
+      );
+    }
     return bindings.text(value ?? '');
   };
 
